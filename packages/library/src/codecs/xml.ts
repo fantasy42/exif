@@ -10,7 +10,6 @@ import {
   encodeUtf16,
   encodeUtf8,
 } from '../core/values.ts';
-
 import {
   buildXmlByteMap,
   checkXmlDeclaredEncoding,

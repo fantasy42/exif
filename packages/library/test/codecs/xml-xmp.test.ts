@@ -477,6 +477,23 @@ describe('XML enums and lossless ranges', () => {
     expect(escapeXmlAttribute('a"b&c') === 'a&quot;b&amp;c').toBe(true);
   });
 
+  test('rejects named entities inherited from the object prototype', () => {
+    for (const entity of [
+      'toString',
+      'constructor',
+      '__proto__',
+      'hasOwnProperty',
+      'valueOf',
+    ]) {
+      expect(
+        parseXml(encoder.encode(`<root>&${entity};</root>`))
+      ).toMatchObject({
+        ok: false,
+        error: {code: 'XML_ENTITY_UNKNOWN'},
+      });
+    }
+  });
+
   test('rejects an edit that does not parse or changes content outside the replaced range', () => {
     const source = encoder.encode('<root a="one"><child>text</child></root>');
     const snapshot = source.slice();

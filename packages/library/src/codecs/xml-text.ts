@@ -79,13 +79,13 @@ export function containsInvalidXmlCharacter(text: string): boolean {
   return false;
 }
 
-const PREDEFINED_ENTITIES: Readonly<Record<string, string>> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-};
+const PREDEFINED_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
+]);
 
 function decodeXmlEntities(raw: string): Result<string> {
   let result = '';
@@ -134,7 +134,7 @@ function decodeXmlEntities(raw: string): Result<string> {
       }
       result += String.fromCodePoint(codePoint);
     } else {
-      const replacement = PREDEFINED_ENTITIES[entity];
+      const replacement = PREDEFINED_ENTITIES.get(entity);
       if (replacement === undefined) {
         return errorResult(
           'XML_ENTITY_UNKNOWN',

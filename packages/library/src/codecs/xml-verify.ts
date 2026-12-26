@@ -7,7 +7,6 @@ import type {
 } from './xml-types.ts';
 
 import {diagnosticError, ok} from '../core/result.ts';
-
 import {decodeXmlAttribute, decodeXmlText} from './xml-text.ts';
 
 export interface XmlCanonicalAttribute {
