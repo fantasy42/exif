@@ -1,5 +1,3 @@
-import {DEFAULT_LIMITS} from '../core/limits.ts';
-import {errorResult, ok} from '../core/result.ts';
 import type {
   CertificateInfo,
   Diagnostic,
@@ -7,389 +5,67 @@ import type {
   Result,
   TemporalValue,
 } from '../core/model.ts';
+import type {DerNode} from './der.ts';
+
+import {DEFAULT_LIMITS} from '../core/limits.ts';
+import {errorResult, ok} from '../core/result.ts';
+import {decodeAscii} from '../core/values.ts';
+
 import {
-  decodeAscii,
-  decodeLatin1,
-  decodeUtf16,
-  decodeUtf8,
-} from '../core/values.ts';
+  UNIVERSAL_INTEGER,
+  UNIVERSAL_OBJECT_IDENTIFIER,
+  UNIVERSAL_OCTET_STRING,
+  UNIVERSAL_SEQUENCE,
+  decodeDerOid,
+  derOidName,
+  formatDerName,
+  parseDer,
+} from './der.ts';
 
-export type DerTagClass = 'universal' | 'application' | 'context' | 'private';
+export type {DerNode, DerTagClass} from './der.ts';
+export {decodeDerOid, derOidName, formatDerName, parseDer} from './der.ts';
 
-export interface DerNode {
-  tagClass: DerTagClass;
-  constructed: boolean;
-  tagNumber: number;
-  start: number;
-  headerLength: number;
-  contentStart: number;
-  contentEnd: number;
-  end: number;
-  children: Array<DerNode>;
-  bytes: Uint8Array;
+function parseUtcOffset(text: string): number | null {
+  const hours = Number(text.slice(1, 3));
+  const minutes = Number(text.slice(3, 5));
+  if (hours > 23 || minutes > 59) {
+    return null;
+  }
+  return (text[0] === '-' ? -1 : 1) * (hours * 60 + minutes);
 }
 
-const TAG_CLASSES: ReadonlyArray<DerTagClass> = [
-  'universal',
-  'application',
-  'context',
-  'private',
-];
-
-const UNIVERSAL_SEQUENCE = 16;
-const UNIVERSAL_SET = 17;
-const UNIVERSAL_INTEGER = 2;
-const UNIVERSAL_OBJECT_IDENTIFIER = 6;
-const UNIVERSAL_OCTET_STRING = 4;
-
-function readIdentifier(
-  bytes: Uint8Array,
-  start: number,
-  end: number
-): Result<{
-  tagClass: DerTagClass;
-  constructed: boolean;
-  tagNumber: number;
-  next: number;
-}> {
-  if (start >= end) {
-    return errorResult('DER_INVALID', 'DER identifier is truncated.');
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    const isLeapYear = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    return isLeapYear ? 29 : 28;
   }
-  const first = bytes[start]!;
-  const tagClass = TAG_CLASSES[first >>> 6]!;
-  const constructed = (first & 0x20) !== 0;
-  let tagNumber = first & 0x1f;
-  let cursor = start + 1;
-  if (tagNumber === 0x1f) {
-    tagNumber = 0;
-    let count = 0;
-    while (true) {
-      if (cursor >= end || count > 5) {
-        return errorResult(
-          'DER_INVALID',
-          'DER high-tag-number identifier is malformed.'
-        );
-      }
-      const byte = bytes[cursor]!;
-      cursor += 1;
-      count += 1;
-      tagNumber = tagNumber * 128 + (byte & 0x7f);
-      if (!Number.isSafeInteger(tagNumber)) {
-        return errorResult(
-          'DER_INVALID',
-          'DER tag number overflows a safe integer.'
-        );
-      }
-      if ((byte & 0x80) === 0) {
-        break;
-      }
-    }
-  }
-  return ok({tagClass, constructed, tagNumber, next: cursor});
+  return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
 }
 
-function readLength(
-  bytes: Uint8Array,
-  start: number,
-  end: number
-): Result<{length: number; next: number}> {
-  if (start >= end) {
-    return errorResult('DER_INVALID', 'DER length is truncated.');
+function validateDateTime(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number | undefined
+): string | null {
+  if (month < 1 || month > 12) {
+    return 'time month is out of range.';
   }
-  const first = bytes[start]!;
-  if (first < 0x80) {
-    return ok({length: first, next: start + 1});
+  if (day < 1 || day > daysInMonth(year, month)) {
+    return 'time day is out of range.';
   }
-  const octets = first & 0x7f;
-  if (octets === 0 || octets > 4 || start + 1 + octets > end) {
-    return errorResult(
-      'DER_INVALID',
-      'DER long-form length is malformed or indefinite.'
-    );
+  if (hour > 23) {
+    return 'time hour is out of range.';
   }
-  let length = 0;
-  for (let index = 0; index < octets; index += 1) {
-    length = length * 256 + bytes[start + 1 + index]!;
-    if (!Number.isSafeInteger(length)) {
-      return errorResult('DER_INVALID', 'DER length overflows a safe integer.');
-    }
+  if (minute > 59) {
+    return 'time minute is out of range.';
   }
-  if (length < 128) {
-    return errorResult(
-      'DER_INVALID',
-      'DER long-form length is not minimally encoded.'
-    );
+  if (second !== undefined && second > 59) {
+    return 'time second is out of range.';
   }
-  return ok({length, next: start + 1 + octets});
-}
-
-interface DerParseState {
-  limits: Limits;
-  count: number;
-}
-
-function parseDerElement(
-  bytes: Uint8Array,
-  start: number,
-  end: number,
-  depth: number,
-  state: DerParseState
-): Result<DerNode> {
-  if (depth > state.limits.maxTreeDepth) {
-    return errorResult('LIMIT_EXCEEDED', 'DER nesting exceeds maxTreeDepth.');
-  }
-  state.count += 1;
-  if (state.count > state.limits.maxContainerEntries) {
-    return errorResult(
-      'LIMIT_EXCEEDED',
-      'DER node count exceeds maxContainerEntries.'
-    );
-  }
-  const identifier = readIdentifier(bytes, start, end);
-  if (!identifier.ok) {
-    return identifier;
-  }
-  const length = readLength(bytes, identifier.value.next, end);
-  if (!length.ok) {
-    return length;
-  }
-  const contentStart = length.value.next;
-  const contentEnd = contentStart + length.value.length;
-  if (contentEnd > end) {
-    return errorResult(
-      'DER_INVALID',
-      'DER element content exceeds its parent bounds.'
-    );
-  }
-  const node: DerNode = {
-    tagClass: identifier.value.tagClass,
-    constructed: identifier.value.constructed,
-    tagNumber: identifier.value.tagNumber,
-    start,
-    headerLength: contentStart - start,
-    contentStart,
-    contentEnd,
-    end: contentEnd,
-    children: [],
-    bytes: bytes.subarray(start, contentEnd),
-  };
-  if (node.constructed) {
-    let cursor = contentStart;
-    while (cursor < contentEnd) {
-      const child = parseDerElement(
-        bytes,
-        cursor,
-        contentEnd,
-        depth + 1,
-        state
-      );
-      if (!child.ok) {
-        return child;
-      }
-      node.children.push(child.value);
-      cursor = child.value.end;
-    }
-    if (cursor !== contentEnd) {
-      return errorResult(
-        'DER_INVALID',
-        'DER constructed children do not cover the content.'
-      );
-    }
-  }
-  return ok(node);
-}
-
-export function parseDer(
-  bytes: Uint8Array,
-  limits: Limits = DEFAULT_LIMITS
-): Result<Array<DerNode>> {
-  if (bytes.byteLength > limits.maxInputBytes) {
-    return errorResult('LIMIT_EXCEEDED', 'DER input exceeds maxInputBytes.');
-  }
-  const nodes: Array<DerNode> = [];
-  const state: DerParseState = {limits, count: 0};
-  let cursor = 0;
-  while (cursor < bytes.byteLength) {
-    const parsed = parseDerElement(bytes, cursor, bytes.byteLength, 0, state);
-    if (!parsed.ok) {
-      return parsed;
-    }
-    nodes.push(parsed.value);
-    cursor = parsed.value.end;
-  }
-  return ok(nodes);
-}
-
-export function decodeDerOid(node: DerNode): Result<string> {
-  if (
-    node.tagClass !== 'universal' ||
-    node.tagNumber !== UNIVERSAL_OBJECT_IDENTIFIER ||
-    node.constructed
-  ) {
-    return errorResult('DER_INVALID', 'DER node is not an OBJECT IDENTIFIER.');
-  }
-  const bytes = node.bytes.subarray(node.headerLength);
-  if (bytes.byteLength === 0) {
-    return errorResult('DER_INVALID', 'OBJECT IDENTIFIER is empty.');
-  }
-  const first = bytes[0]!;
-  const firstArc = first < 40 ? 0 : first < 80 ? 1 : 2;
-  const secondArc = first - firstArc * 40;
-  const arcs: Array<string> = [String(firstArc), String(secondArc)];
-  let current = 0;
-  let inArc = false;
-  for (let index = 1; index < bytes.byteLength; index += 1) {
-    const byte = bytes[index]!;
-    current = current * 128 + (byte & 0x7f);
-    if (!Number.isSafeInteger(current)) {
-      return errorResult(
-        'DER_INVALID',
-        'OBJECT IDENTIFIER arc overflows a safe integer.'
-      );
-    }
-    inArc = true;
-    if ((byte & 0x80) === 0) {
-      arcs.push(String(current));
-      current = 0;
-      inArc = false;
-    }
-  }
-  if (inArc) {
-    return errorResult(
-      'DER_INVALID',
-      'OBJECT IDENTIFIER ends in a continued arc.'
-    );
-  }
-  return ok(arcs.join('.'));
-}
-
-const OID_NAMES: Readonly<Record<string, string>> = {
-  '1.2.840.113549.1.1.1': 'rsaEncryption',
-  '1.2.840.113549.1.1.5': 'sha1WithRSAEncryption',
-  '1.2.840.113549.1.1.10': 'RSASSA-PSS',
-  '1.2.840.113549.1.1.11': 'sha256WithRSAEncryption',
-  '1.2.840.113549.1.1.12': 'sha384WithRSAEncryption',
-  '1.2.840.113549.1.1.13': 'sha512WithRSAEncryption',
-  '1.2.840.10045.2.1': 'id-ecPublicKey',
-  '1.2.840.10045.4.3.2': 'ecdsa-with-SHA256',
-  '1.2.840.10045.4.3.3': 'ecdsa-with-SHA384',
-  '1.2.840.10045.4.3.4': 'ecdsa-with-SHA512',
-  '1.3.101.112': 'Ed25519',
-  '1.3.101.113': 'Ed448',
-  '2.5.4.3': 'CN',
-  '2.5.4.5': 'serialNumber',
-  '2.5.4.6': 'C',
-  '2.5.4.7': 'L',
-  '2.5.4.8': 'ST',
-  '2.5.4.10': 'O',
-  '2.5.4.11': 'OU',
-  '2.5.4.12': 'title',
-  '2.5.4.42': 'givenName',
-  '2.5.4.43': 'initials',
-  '1.2.840.113549.1.9.1': 'emailAddress',
-};
-
-export function derOidName(oid: string): string {
-  return OID_NAMES[oid] ?? oid;
-}
-
-function decodeOidNode(node: DerNode): Result<string> {
-  return decodeDerOid(node);
-}
-
-function decodeDirectoryString(node: DerNode): Result<string> {
-  if (node.tagClass !== 'universal' || node.constructed) {
-    return errorResult(
-      'DER_INVALID',
-      'Directory string is not a primitive universal string.'
-    );
-  }
-  const content = node.bytes.subarray(node.headerLength);
-  switch (node.tagNumber) {
-    case 12:
-      return decodeUtf8(content);
-    case 18:
-    case 19:
-    case 22:
-    case 26:
-      return decodeAscii(content);
-    case 20:
-      return ok(decodeLatin1(content));
-    case 30:
-      return decodeUtf16(content, false);
-    case 28: {
-      if (content.byteLength % 4 !== 0) {
-        return errorResult(
-          'DER_INVALID',
-          'UniversalString length is not a multiple of four.'
-        );
-      }
-      let text = '';
-      const view = new DataView(
-        content.buffer,
-        content.byteOffset,
-        content.byteLength
-      );
-      for (let index = 0; index < content.byteLength; index += 4) {
-        const codePoint = view.getUint32(index, false);
-        if (codePoint > 0x10_ff_ff) {
-          return errorResult(
-            'DER_INVALID',
-            'UniversalString code point is out of range.'
-          );
-        }
-        text += String.fromCodePoint(codePoint);
-      }
-      return ok(text);
-    }
-    default:
-      return errorResult(
-        'DER_INVALID',
-        `DER string tag ${node.tagNumber} is not a supported directory string.`
-      );
-  }
-}
-
-export function formatDerName(node: DerNode): Result<string> {
-  if (
-    node.tagClass !== 'universal' ||
-    node.tagNumber !== UNIVERSAL_SEQUENCE ||
-    !node.constructed
-  ) {
-    return errorResult('DER_INVALID', 'X.509 Name is not a SEQUENCE.');
-  }
-  const parts: Array<string> = [];
-  for (const rdn of node.children) {
-    if (
-      rdn.tagClass !== 'universal' ||
-      rdn.tagNumber !== UNIVERSAL_SET ||
-      !rdn.constructed
-    ) {
-      return errorResult('DER_INVALID', 'X.509 RDN is not a SET.');
-    }
-    for (const attribute of rdn.children) {
-      if (
-        attribute.tagClass !== 'universal' ||
-        attribute.tagNumber !== UNIVERSAL_SEQUENCE ||
-        attribute.children.length !== 2
-      ) {
-        return errorResult(
-          'DER_INVALID',
-          'X.509 name attribute is not a two-element SEQUENCE.'
-        );
-      }
-      const oid = decodeOidNode(attribute.children[0]!);
-      if (!oid.ok) {
-        return oid;
-      }
-      const value = decodeDirectoryString(attribute.children[1]!);
-      if (!value.ok) {
-        return value;
-      }
-      parts.push(`${derOidName(oid.value)}=${value.value}`);
-    }
-  }
-  return ok(parts.join(', '));
+  return null;
 }
 
 function parseUtcTime(text: string): Result<TemporalValue> {
@@ -400,29 +76,37 @@ function parseUtcTime(text: string): Result<TemporalValue> {
   }
   const yearPart = Number(match[1]);
   const year = yearPart >= 50 ? 1900 + yearPart : 2000 + yearPart;
-  const second = match[6] === undefined ? 0 : Number(match[6]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] === undefined ? undefined : Number(match[6]);
+  const invalidTime = validateDateTime(year, month, day, hour, minute, second);
+  if (invalidTime !== null) {
+    return errorResult('DER_TIME_INVALID', `UTCTime ${invalidTime}`);
+  }
   const offsetText = match[7]!;
   let offset = 0;
-  const zone: TemporalValue['zone'] = 'stated';
   if (offsetText !== 'Z') {
-    const sign = offsetText[0] === '-' ? -1 : 1;
-    offset =
-      sign *
-      (Number(offsetText.slice(1, 3)) * 60 + Number(offsetText.slice(3, 5)));
+    const parsedOffset = parseUtcOffset(offsetText);
+    if (parsedOffset === null) {
+      return errorResult('DER_TIME_INVALID', 'UTCTime offset is out of range.');
+    }
+    offset = parsedOffset;
   }
   return ok({
     kind: 'temporal',
     includesDate: true,
     includesTime: true,
     year,
-    month: Number(match[2]),
-    day: Number(match[3]),
-    hour: Number(match[4]),
-    minute: Number(match[5]),
-    second,
-    zone,
+    month,
+    day,
+    hour,
+    minute,
+    ...(second === undefined ? null : {second}),
+    zone: 'stated',
     utcOffsetMinutes: offset,
-    precision: 'second',
+    precision: second === undefined ? 'minute' : 'second',
   });
 }
 
@@ -434,7 +118,23 @@ function parseGeneralizedTime(text: string): Result<TemporalValue> {
   if (!match) {
     return errorResult('DER_TIME_INVALID', 'GeneralizedTime is malformed.');
   }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] === undefined ? undefined : Number(match[6]);
   const fractional = match[7];
+  if (fractional !== undefined && second === undefined) {
+    return errorResult(
+      'DER_TIME_INVALID',
+      'GeneralizedTime fractional seconds require seconds.'
+    );
+  }
+  const invalidTime = validateDateTime(year, month, day, hour, minute, second);
+  if (invalidTime !== null) {
+    return errorResult('DER_TIME_INVALID', `GeneralizedTime ${invalidTime}`);
+  }
   const offsetText = match[8];
   let zone: TemporalValue['zone'] = 'floating';
   let utcOffsetMinutes: number | null = null;
@@ -443,26 +143,35 @@ function parseGeneralizedTime(text: string): Result<TemporalValue> {
     if (offsetText === 'Z') {
       utcOffsetMinutes = 0;
     } else {
-      const sign = offsetText[0] === '-' ? -1 : 1;
-      utcOffsetMinutes =
-        sign *
-        (Number(offsetText.slice(1, 3)) * 60 + Number(offsetText.slice(3, 5)));
+      const parsedOffset = parseUtcOffset(offsetText);
+      if (parsedOffset === null) {
+        return errorResult(
+          'DER_TIME_INVALID',
+          'GeneralizedTime offset is out of range.'
+        );
+      }
+      utcOffsetMinutes = parsedOffset;
     }
   }
   return ok({
     kind: 'temporal',
     includesDate: true,
     includesTime: true,
-    year: Number(match[1]),
-    month: Number(match[2]),
-    day: Number(match[3]),
-    hour: Number(match[4]),
-    minute: Number(match[5]),
-    ...(match[6] === undefined ? null : {second: Number(match[6])}),
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    ...(second === undefined ? null : {second}),
     ...(fractional === undefined ? null : {fractionalSecond: fractional}),
     zone,
     utcOffsetMinutes,
-    precision: fractional ? 'subsecond' : 'second',
+    precision:
+      fractional !== undefined
+        ? 'subsecond'
+        : second === undefined
+          ? 'minute'
+          : 'second',
   });
 }
 
@@ -494,7 +203,7 @@ function parseAlgorithm(node: DerNode): Result<string> {
   ) {
     return errorResult('DER_INVALID', 'AlgorithmIdentifier is not a SEQUENCE.');
   }
-  const oid = decodeOidNode(node.children[0]!);
+  const oid = decodeDerOid(node.children[0]!);
   return oid.ok ? ok(derOidName(oid.value)) : oid;
 }
 
@@ -595,7 +304,7 @@ function parseExtensions(
       );
     }
     const oidNode = extension.children[0]!;
-    const oid = decodeOidNode(oidNode);
+    const oid = decodeDerOid(oidNode);
     if (!oid.ok) {
       return oid;
     }
@@ -680,6 +389,21 @@ export function parseX509Certificate(
     );
   }
   const fields = tbs.children;
+  const diagnostics: Array<Diagnostic> = [];
+  const addErrorDiagnostic = (error: Diagnostic): void => {
+    diagnostics.push({
+      code: error.code,
+      severity: 'warning',
+      message: error.message,
+    });
+  };
+  const addStructureDiagnostic = (message: string): void => {
+    diagnostics.push({
+      code: 'CERTIFICATE_INVALID',
+      severity: 'warning',
+      message,
+    });
+  };
   let cursor = 0;
   if (fields[0]?.tagClass === 'context' && fields[0]?.tagNumber === 0) {
     cursor += 1;
@@ -696,81 +420,94 @@ export function parseX509Certificate(
   cursor += 1;
   const spkiNode = fields[cursor];
   cursor += 1;
-  const diagnostics: Array<Diagnostic> = [];
   let serialNumber: string | undefined;
-  if (serialNode) {
+  if (!serialNode) {
+    addStructureDiagnostic('TBSCertificate is missing serialNumber.');
+  } else {
     const serial = integerHex(serialNode);
     if (serial.ok) {
       serialNumber = serial.value;
     } else {
-      diagnostics.push({
-        code: serial.error.code,
-        severity: 'warning',
-        message: serial.error.message,
-      });
+      addErrorDiagnostic(serial.error);
+    }
+  }
+  if (!signatureAlgorithm) {
+    addStructureDiagnostic(
+      'TBSCertificate is missing its signature algorithm.'
+    );
+  } else {
+    const signature = parseAlgorithm(signatureAlgorithm);
+    if (!signature.ok) {
+      addErrorDiagnostic(signature.error);
     }
   }
   let issuer: string | undefined;
-  if (issuerNode) {
+  if (!issuerNode) {
+    addStructureDiagnostic('TBSCertificate is missing issuer.');
+  } else {
     const parsedIssuer = formatDerName(issuerNode);
     if (parsedIssuer.ok) {
       issuer = parsedIssuer.value;
     } else {
-      diagnostics.push({
-        code: parsedIssuer.error.code,
-        severity: 'warning',
-        message: parsedIssuer.error.message,
-      });
+      addErrorDiagnostic(parsedIssuer.error);
     }
   }
   let subject: string | undefined;
-  if (subjectNode) {
+  if (!subjectNode) {
+    addStructureDiagnostic('TBSCertificate is missing subject.');
+  } else {
     const parsedSubject = formatDerName(subjectNode);
     if (parsedSubject.ok) {
       subject = parsedSubject.value;
     } else {
-      diagnostics.push({
-        code: parsedSubject.error.code,
-        severity: 'warning',
-        message: parsedSubject.error.message,
-      });
+      addErrorDiagnostic(parsedSubject.error);
     }
   }
   let notBefore: TemporalValue | undefined;
   let notAfter: TemporalValue | undefined;
-  if (validityNode && validityNode.children.length >= 2) {
+  if (!validityNode) {
+    addStructureDiagnostic('TBSCertificate is missing validity.');
+  } else if (
+    validityNode.tagClass !== 'universal' ||
+    validityNode.tagNumber !== UNIVERSAL_SEQUENCE ||
+    !validityNode.constructed ||
+    validityNode.children.length < 2
+  ) {
+    addStructureDiagnostic(
+      'TBSCertificate validity is not a SEQUENCE with two times.'
+    );
+  } else {
     const before = parseDerTime(validityNode.children[0]!);
     if (before.ok) {
       notBefore = before.value;
     } else {
-      diagnostics.push({
-        code: before.error.code,
-        severity: 'warning',
-        message: before.error.message,
-      });
+      addErrorDiagnostic(before.error);
     }
     const after = parseDerTime(validityNode.children[1]!);
     if (after.ok) {
       notAfter = after.value;
     } else {
-      diagnostics.push({
-        code: after.error.code,
-        severity: 'warning',
-        message: after.error.message,
-      });
+      addErrorDiagnostic(after.error);
     }
   }
   let publicKeyAlgorithm: string | undefined;
-  if (spkiNode && spkiNode.children.length >= 1) {
+  if (!spkiNode) {
+    addStructureDiagnostic('TBSCertificate is missing subjectPublicKeyInfo.');
+  } else if (
+    spkiNode.tagClass !== 'universal' ||
+    spkiNode.tagNumber !== UNIVERSAL_SEQUENCE ||
+    !spkiNode.constructed ||
+    spkiNode.children.length < 1
+  ) {
+    addStructureDiagnostic(
+      'subjectPublicKeyInfo is not a SEQUENCE with an algorithm.'
+    );
+  } else {
     const algorithm = parseAlgorithm(spkiNode.children[0]!);
     if (algorithm.ok) {
       publicKeyAlgorithm = algorithm.value;
     } else {
-      diagnostics.push({
-        code: algorithm.error.code,
-        severity: 'warning',
-        message: algorithm.error.message,
-      });
+      addErrorDiagnostic(algorithm.error);
     }
   }
   let subjectAltName: Array<string> | undefined;
@@ -788,26 +525,11 @@ export function parseX509Certificate(
         if (names.ok) {
           subjectAltName = names.value;
         } else {
-          diagnostics.push({
-            code: names.error.code,
-            severity: 'warning',
-            message: names.error.message,
-          });
+          addErrorDiagnostic(names.error);
         }
       }
     } else {
-      diagnostics.push({
-        code: extensions.error.code,
-        severity: 'warning',
-        message: extensions.error.message,
-      });
-    }
-  }
-  // Read the outer signature algorithm as a fallback for the public key summary.
-  if (!publicKeyAlgorithm && signatureAlgorithm) {
-    const algorithm = parseAlgorithm(signatureAlgorithm);
-    if (algorithm.ok) {
-      publicKeyAlgorithm = algorithm.value;
+      addErrorDiagnostic(extensions.error);
     }
   }
   return ok({

@@ -111,6 +111,43 @@ function testCertificate(): Uint8Array {
   );
 }
 
+const generalizedTime = (value: string): Uint8Array =>
+  der(0x18, encoder.encode(value));
+
+function certificateWithTbs(
+  tbsParts: Array<Uint8Array>,
+  signatureAlgorithm: Uint8Array = algorithmId()
+): Uint8Array {
+  return seq(
+    seq(...tbsParts),
+    signatureAlgorithm,
+    der(0x03, concat([Uint8Array.of(0), new Uint8Array(64).fill(0x33)]))
+  );
+}
+
+function validTbsParts(): Array<Uint8Array> {
+  return [
+    integer(1, 2, 3),
+    algorithmId(),
+    name('Test CA'),
+    seq(utcTime('240101000000Z'), utcTime('250101000000Z')),
+    name('Test Signer'),
+    seq(
+      algorithmId(),
+      der(0x03, concat([Uint8Array.of(0), new Uint8Array(32).fill(0x5a)]))
+    ),
+  ];
+}
+
+function validityCertificate(
+  notBefore: Uint8Array,
+  notAfter: Uint8Array
+): Uint8Array {
+  const parts = validTbsParts();
+  parts[3] = seq(notBefore, notAfter);
+  return certificateWithTbs(parts);
+}
+
 function jumbfBox(
   type: string,
   payload: Uint8Array,
@@ -501,6 +538,37 @@ describe('DER and X.509 certificate reader', () => {
     expect(decodeDerOid(oidNode)).toEqual({ok: true, value: '2.5.4.3'});
     expect(formatDerName(oidNode).ok).toBe(false);
     expect(parseDer(new Uint8Array([0x02, 0x02, 0x01])).ok).toBe(false);
+    const multiByteOid = parseDer(Uint8Array.of(0x06, 0x03, 0x88, 0x37, 0x03));
+    expect(multiByteOid.ok).toBe(true);
+    if (multiByteOid.ok) {
+      expect(decodeDerOid(multiByteOid.value[0]!)).toEqual({
+        ok: true,
+        value: '2.999.3',
+      });
+    }
+    const nonMinimalLength = concat([
+      Uint8Array.of(0x04, 0x82, 0x00, 0x80),
+      new Uint8Array(128),
+    ]);
+    expect(parseDer(nonMinimalLength).ok).toBe(false);
+    expect(parseDer(Uint8Array.of(0x1f, 0x80, 0x01, 0x00)).ok).toBe(false);
+    expect(parseDer(Uint8Array.of(0x1f, 0x01, 0x00)).ok).toBe(false);
+    const inputLimited = parseDer(cert, {
+      ...DEFAULT_LIMITS,
+      maxInputBytes: cert.length - 1,
+    });
+    expect(inputLimited.ok).toBe(false);
+    if (!inputLimited.ok) {
+      expect(inputLimited.error.code).toBe('LIMIT_EXCEEDED');
+    }
+    const countLimited = parseDer(cert, {
+      ...DEFAULT_LIMITS,
+      maxContainerEntries: 1,
+    });
+    expect(countLimited.ok).toBe(false);
+    if (!countLimited.ok) {
+      expect(countLimited.error.code).toBe('LIMIT_EXCEEDED');
+    }
   });
 
   test('extracts certificate fields without building or verifying a chain', () => {
@@ -536,5 +604,146 @@ describe('DER and X.509 certificate reader', () => {
       maxTreeDepth: 2,
     });
     expect(limited.ok).toBe(false);
+  });
+
+  test('reports a malformed TBSCertificate and keeps its DER bytes', () => {
+    const bytes = Uint8Array.of(
+      0x30,
+      0x08,
+      0x30,
+      0x00,
+      0x02,
+      0x01,
+      0x01,
+      0x02,
+      0x01,
+      0x02
+    );
+    const parsed = parseX509Certificate(bytes);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    expect(parsed.value.der).toEqual(bytes);
+    expect(parsed.value.diagnostics.length).toBeGreaterThan(0);
+    expect(
+      parsed.value.diagnostics.every(
+        (diagnostic) => diagnostic.code === 'CERTIFICATE_INVALID'
+      )
+    ).toBe(true);
+    expect(parsed.value.serialNumber).toBeUndefined();
+    expect(parsed.value.notBefore).toBeUndefined();
+    expect(parsed.value.notAfter).toBeUndefined();
+    expect(parsed.value.publicKeyAlgorithm).toBeUndefined();
+  });
+
+  test('keeps the public-key algorithm separate from the signature algorithm', () => {
+    const sha256WithRsa = seq(oid('1.2.840.113549.1.1.11'), der(0x05, empty));
+    const parts = validTbsParts();
+    parts[1] = sha256WithRsa;
+    parts[5] = seq();
+    const parsed = parseX509Certificate(
+      certificateWithTbs(parts, sha256WithRsa)
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    expect(parsed.value.publicKeyAlgorithm).toBeUndefined();
+    expect(parsed.value.diagnostics.length).toBeGreaterThan(0);
+    expect(parsed.value.diagnostics[0]?.code).toBe('CERTIFICATE_INVALID');
+  });
+
+  test('preserves omitted validity seconds and rejects impossible times', () => {
+    const partial = parseX509Certificate(
+      validityCertificate(utcTime('2401010000Z'), utcTime('2501010000Z'))
+    );
+    expect(partial.ok).toBe(true);
+    if (!partial.ok) {
+      return;
+    }
+    expect(partial.value.notBefore).toEqual({
+      kind: 'temporal',
+      includesDate: true,
+      includesTime: true,
+      year: 2024,
+      month: 1,
+      day: 1,
+      hour: 0,
+      minute: 0,
+      zone: 'stated',
+      utcOffsetMinutes: 0,
+      precision: 'minute',
+    });
+    expect(partial.value.notAfter).toMatchObject({precision: 'minute'});
+    expect(partial.value.notAfter).not.toHaveProperty('second');
+    expect(partial.value.diagnostics).toEqual([]);
+
+    const generalized = parseX509Certificate(
+      validityCertificate(
+        generalizedTime('202401010000Z'),
+        generalizedTime('202501010000Z')
+      )
+    );
+    expect(generalized.ok).toBe(true);
+    if (!generalized.ok) {
+      return;
+    }
+    expect(generalized.value.notBefore).toMatchObject({
+      year: 2024,
+      precision: 'minute',
+      zone: 'stated',
+    });
+    expect(generalized.value.notBefore).not.toHaveProperty('second');
+    expect(generalized.value.diagnostics).toEqual([]);
+
+    const impossible = parseX509Certificate(
+      validityCertificate(utcTime('241301000000Z'), utcTime('240101250000Z'))
+    );
+    expect(impossible.ok).toBe(true);
+    if (!impossible.ok) {
+      return;
+    }
+    expect(impossible.value.notBefore).toBeUndefined();
+    expect(impossible.value.notAfter).toBeUndefined();
+    expect(impossible.value.diagnostics).toHaveLength(2);
+    expect(
+      impossible.value.diagnostics.every(
+        (diagnostic) => diagnostic.code === 'DER_TIME_INVALID'
+      )
+    ).toBe(true);
+  });
+
+  test('reports malformed extension bytes and retains unknown extensions', () => {
+    const malformedParts = validTbsParts();
+    const malformedExtension = seq(
+      oid('2.5.29.17'),
+      der(0x04, Uint8Array.of(0x30, 0x02, 0x01))
+    );
+    malformedParts.push(der(0xa3, seq(malformedExtension)));
+    const malformedBytes = certificateWithTbs(malformedParts);
+    const malformed = parseX509Certificate(malformedBytes);
+    expect(malformed.ok).toBe(true);
+    if (!malformed.ok) {
+      return;
+    }
+    expect(malformed.value.der).toEqual(malformedBytes);
+    expect(malformed.value.subjectAltName).toBeUndefined();
+    expect(malformed.value.diagnostics.length).toBeGreaterThan(0);
+    expect(malformed.value.diagnostics[0]?.code).toBe('DER_INVALID');
+
+    const unknownExtension = seq(oid('1.2.3.4'), der(0x04, der(0x05, empty)));
+    const unknownBytes = certificateWithTbs([
+      ...validTbsParts(),
+      der(0xa3, seq(unknownExtension)),
+    ]);
+    const unknown = parseX509Certificate(unknownBytes);
+    expect(unknown.ok).toBe(true);
+    if (!unknown.ok) {
+      return;
+    }
+    expect(unknown.value.der).toEqual(unknownBytes);
+    expect(unknown.value.subjectAltName).toBeUndefined();
+    expect(unknown.value.diagnostics).toEqual([]);
   });
 });
