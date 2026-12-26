@@ -22,16 +22,20 @@ import {
   selectImageAddHome,
 } from '../../src/core/registry.ts';
 import {
+  CODE_SCHEMES,
   apertureFromApex,
   apertureToApex,
   codeFromExifNumber,
   codeFromXmpValue,
+  codeToExifNumber,
   codeToXmpValue,
   coordinateToExifParts,
   decodeAscii,
   decodeExifFlash,
   decodeExifUserComment,
+  decodeLatin1,
   decodePdfDocEncoding,
+  decodeUtf16,
   decodeUtf8,
   encodeExifAscii,
   encodeExifFlash,
@@ -40,15 +44,19 @@ import {
   formatExifDateTime,
   formatExifOffset,
   formatGpsDate,
+  formatGpsTime,
   formatIsoTemporal,
   measureFromRational,
+  multiplyRational,
   parseExifCoordinate,
   parseExifDateTime,
   parseGpsDate,
   parseGpsTime,
   parseIsoTemporal,
   rational,
+  ratiosEqual,
   resolutionFromPixelsPerCentimeter,
+  resolutionToPixelsPerCentimeter,
   shutterSpeedFromApex,
   shutterSpeedToApex,
 } from '../../src/core/values.ts';
@@ -624,6 +632,30 @@ describe('value codecs', () => {
     });
     expect(resolution?.value).toBe(762);
     expect(resolution?.exact).toEqual({numerator: 762, denominator: 1});
+    expect(resolution?.unit).toBe('px/in');
+    expect(resolution?.derived).toBe(true);
+    const exactResolution = resolutionFromPixelsPerCentimeter({
+      numerator: 1,
+      denominator: 3,
+    });
+    expect(exactResolution?.exact).toEqual({numerator: 127, denominator: 150});
+    expect(exactResolution?.value).toBe(127 / 150);
+    expect(
+      resolutionToPixelsPerCentimeter({numerator: 127, denominator: 150})
+    ).toEqual({numerator: 1, denominator: 3});
+    expect(
+      multiplyRational(
+        {numerator: 2, denominator: 3},
+        {numerator: 3, denominator: 4}
+      )
+    ).toEqual({numerator: 1, denominator: 2});
+    expect(
+      multiplyRational(
+        {numerator: Number.MAX_SAFE_INTEGER, denominator: 1},
+        {numerator: 2, denominator: 1}
+      )
+    ).toBeNull();
+    expect(ratiosEqual(rational(4, 8)!, rational(1, 2)!)).toBe(true);
     expect(
       measureFromRational({numerator: 1, denominator: 3}, 'mm', {derived: true})
         ?.exact
@@ -632,7 +664,7 @@ describe('value codecs', () => {
 
   test('parses EXIF dates without inventing a time zone', () => {
     const plain = parseExifDateTime('2024:02:29 23:59:58');
-    expect(plain.state).toBe('known');
+    expect(plain.state).toBe('incomplete');
     expect(plain.value).toMatchObject({
       year: 2024,
       month: 2,
@@ -644,10 +676,22 @@ describe('value codecs', () => {
       utcOffsetMinutes: null,
       precision: 'second',
     });
+    expect(plain.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      'EXIF_OFFSET_MISSING',
+    ]);
+    const emptyOffset = parseExifDateTime('2024:02:29 23:59:58', {offset: ''});
+    expect(emptyOffset.state).toBe('incomplete');
+    expect(emptyOffset.value?.year).toBe(2024);
+    expect(
+      emptyOffset.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'EXIF_OFFSET_MISSING'
+      )
+    ).toBe(true);
     const withCompanions = parseExifDateTime('2024:02:29 23:59:58', {
       subsecond: '0420',
       offset: '+05:30',
     });
+    expect(withCompanions.state).toBe('known');
     expect(withCompanions.value).toMatchObject({
       fractionalSecond: '0420',
       zone: 'stated',
@@ -680,6 +724,9 @@ describe('value codecs', () => {
     expect(incomplete.state).toBe('incomplete');
     expect(incomplete.value?.year).toBe(2024);
     expect(incomplete.value?.zone).toBe('unknown');
+    expect(incomplete.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(
+      ['EXIF_OFFSET_INVALID']
+    );
   });
 
   test('parses GPS and ISO temporal values distinctly', () => {
@@ -708,6 +755,22 @@ describe('value codecs', () => {
       includesTime: false,
       precision: 'month',
     });
+    const definedUtc = parseIsoTemporal('2024-12-26', {
+      defaultZone: 'defined-utc',
+    });
+    expect(definedUtc.value).toMatchObject({
+      zone: 'defined-utc',
+      utcOffsetMinutes: 0,
+    });
+    const pinnedUtc = parseIsoTemporal('2024-12-26', {
+      defaultZone: 'defined-utc',
+      defaultUtcOffsetMinutes: 120,
+    });
+    expect(pinnedUtc.value).toMatchObject({
+      zone: 'defined-utc',
+      utcOffsetMinutes: 0,
+    });
+    expect(formatGpsTime(gpsTime.value!)).toBe('14:25:51.500');
     expect(parseIsoTemporal('2024-13').state).toBe('invalid');
   });
 
@@ -789,6 +852,29 @@ describe('value codecs', () => {
     const wb = codeFromXmpValue('exif.whiteBalance', 'Manual');
     expect(wb.ok && wb.value.code).toBe('1');
     expect(codeFromXmpValue('exif.whiteBalance', 'Manual-ish').ok).toBe(false);
+    for (const spelling of [
+      'CenterWeightedAverageLegacy',
+      'Center-weighted average',
+      'Multi-spot',
+    ]) {
+      expect(codeFromXmpValue('exif.meteringMode', spelling).ok).toBe(false);
+    }
+    expect(
+      codeFromXmpValue('exif.meteringMode', 'CenterWeightedAverage')
+    ).toMatchObject({
+      ok: true,
+      value: {code: '2', label: 'Center-weighted average'},
+    });
+    expect(codeFromXmpValue('exif.meteringMode', 'MultiSpot')).toMatchObject({
+      ok: true,
+      value: {code: '4', label: 'Multi-spot'},
+    });
+    expect(codeFromXmpValue('exif.contrast', 'Low').ok).toBe(false);
+    expect(codeFromXmpValue('exif.contrast', 'Soft')).toMatchObject({
+      ok: true,
+      value: {code: '1', label: 'Soft'},
+    });
+    expect(codeFromXmpValue('exif.sharpness', 'High').ok).toBe(false);
     expect(
       codeToXmpValue({kind: 'code', scheme: 'exif.whiteBalance', code: '0'})
     ).toEqual({ok: true, value: 'Auto'});
@@ -867,6 +953,25 @@ describe('value codecs', () => {
     const encoded = encodePdfDocEncoding('•€');
     expect(encoded.ok && Array.from(encoded.value)).toEqual([0x80, 0xa0]);
     expect(encodePdfDocEncoding('漢').ok).toBe(false);
+    for (const undefinedByte of [
+      0x00, 0x08, 0x0b, 0x0c, 0x0e, 0x17, 0x7f, 0x9f, 0xad,
+    ]) {
+      expect(decodePdfDocEncoding(Uint8Array.of(undefinedByte)).ok).toBe(false);
+    }
+    expect(decodePdfDocEncoding(Uint8Array.of(0x09, 0x0a, 0x0d))).toEqual({
+      ok: true,
+      value: '\t\n\r',
+    });
+    expect(encodePdfDocEncoding('\t\n\r')).toEqual({
+      ok: true,
+      value: Uint8Array.of(0x09, 0x0a, 0x0d),
+    });
+    expect(encodePdfDocEncoding('\u00ad').ok).toBe(false);
+    expect(decodeUtf16(Uint8Array.of(0xd8, 0x00), false).ok).toBe(false);
+    expect(decodeUtf16(Uint8Array.of(0x00), false).ok).toBe(false);
+    expect(decodeLatin1(Uint8Array.of(0x00, 0x80, 0xff))).toBe(
+      '\u0000\u0080\u00ff'
+    );
     const utf16 = Uint8Array.of(
       0x55,
       0x4e,
@@ -898,6 +1003,346 @@ describe('value codecs', () => {
       ok: true,
       value: {kind: 'text', text: 'hello'},
     });
+    expect(encodeExifUserComment('a\0b').ok).toBe(false);
+    const unicodePrefix = [0x55, 0x4e, 0x49, 0x43, 0x4f, 0x44, 0x45, 0];
+    const unicodeBody = (...bytes: Array<number>): Uint8Array =>
+      Uint8Array.of(...unicodePrefix, ...bytes);
+    expect(
+      decodeExifUserComment(unicodeBody(0x60, 0x4f, 0x7d, 0x59), 'little')
+    ).toEqual({ok: true, value: {kind: 'text', text: '你好'}});
+    expect(
+      decodeExifUserComment(unicodeBody(0xfe, 0xff, 0x00, 0x41), 'little')
+    ).toEqual({ok: true, value: {kind: 'text', text: 'A'}});
+    expect(
+      decodeExifUserComment(unicodeBody(0xff, 0xfe, 0x41, 0x00), 'big')
+    ).toEqual({ok: true, value: {kind: 'text', text: 'A'}});
+    expect(
+      decodeExifUserComment(unicodeBody(0xfe, 0xff, 0xd8, 0x00), 'big').ok
+    ).toBe(false);
+    expect(
+      decodeExifUserComment(
+        Uint8Array.of(0x4a, 0x49, 0x53, 0, 0, 0, 0, 0, 0x1b, 0x24, 0x42)
+      ).ok
+    ).toBe(false);
+    expect(
+      decodeExifUserComment(Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8, 0x41)).ok
+    ).toBe(false);
+    expect(decodeExifUserComment(new Uint8Array(7)).ok).toBe(false);
+    expect(
+      decodeExifUserComment(
+        Uint8Array.of(0x41, 0x53, 0x43, 0x49, 0x49, 0, 0, 0, 0x80)
+      ).ok
+    ).toBe(false);
+  });
+
+  test('round-trips generated measures and coordinates without rounding', () => {
+    let state = 0x2_f6_e2_b1;
+    const nextRandom = (): number => {
+      state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+      return state / 0x1_00_00_00_00;
+    };
+    for (let index = 0; index < 120; index += 1) {
+      const numerator = 1 + Math.floor(nextRandom() * 60);
+      const denominator = 1 + Math.floor(nextRandom() * 60);
+      const apex = rational(numerator, denominator)!;
+      const apexValue = numerator / denominator;
+      const shutter = shutterSpeedFromApex(apex);
+      expect(shutter?.unit).toBe('s');
+      expect(shutter?.derived).toBe(true);
+      expect(shutter?.value).toBeCloseTo(2 ** -apexValue, 12);
+      expect(shutterSpeedToApex(shutter!.value)).toBeCloseTo(apexValue, 12);
+      const aperture = apertureFromApex(apex);
+      expect(aperture?.unit).toBe('f-number');
+      expect(aperture?.derived).toBe(true);
+      expect(aperture?.value).toBeCloseTo(2 ** (apexValue / 2), 12);
+      expect(apertureToApex(aperture!.value)).toBeCloseTo(apexValue, 12);
+      const expectedResolution = rational(numerator * 127, denominator * 50)!;
+      const resolution = resolutionFromPixelsPerCentimeter(apex);
+      expect(resolution?.unit).toBe('px/in');
+      expect(resolution?.derived).toBe(true);
+      expect(resolution?.exact).toEqual(expectedResolution);
+      expect(resolution?.value).toBe(
+        expectedResolution.numerator / expectedResolution.denominator
+      );
+      expect(resolutionToPixelsPerCentimeter(resolution!.exact!)).toEqual(apex);
+      const measure = measureFromRational(apex, 'mm', {derived: true});
+      expect(measure?.value).toBe(apexValue);
+      expect(measure?.exact).toEqual(apex);
+      expect(measure?.derived).toBe(true);
+
+      const axis = index % 2 === 0 ? 'latitude' : 'longitude';
+      const maxDegrees = axis === 'latitude' ? 89 : 179;
+      const degree = Math.floor(nextRandom() * (maxDegrees + 1));
+      const minute = Math.floor(nextRandom() * 60);
+      const secondNumerator = Math.floor(nextRandom() * 60);
+      const secondDenominator = 1 + Math.floor(nextRandom() * 10);
+      const absolute =
+        degree + minute / 60 + secondNumerator / (secondDenominator * 3600);
+      const negative = absolute !== 0 && nextRandom() < 0.5;
+      const reference =
+        axis === 'latitude' ? (negative ? 'S' : 'N') : negative ? 'W' : 'E';
+      const parsed = parseExifCoordinate(
+        [
+          {numerator: degree, denominator: 1},
+          {numerator: minute, denominator: 1},
+          {numerator: secondNumerator, denominator: secondDenominator},
+        ],
+        reference,
+        axis
+      );
+      expect(parsed.state).toBe('known');
+      expect(parsed.value?.axis).toBe(axis);
+      expect(parsed.value?.degrees).toBeCloseTo(
+        negative ? -absolute : absolute,
+        12
+      );
+      const parts = coordinateToExifParts(parsed.value!);
+      expect(parts.ok).toBe(true);
+      if (parts.ok) {
+        expect(parts.value.reference).toBe(reference);
+        const again = parseExifCoordinate(
+          parts.value.degrees,
+          parts.value.reference,
+          axis
+        );
+        expect(again.state).toBe('known');
+        expect(again.value?.degrees).toBeCloseTo(
+          negative ? -absolute : absolute,
+          8
+        );
+      }
+    }
+  });
+
+  test('round-trips every controlled code and standard Flash code', () => {
+    for (const [scheme, definition] of Object.entries(CODE_SCHEMES)) {
+      for (const [code, label] of Object.entries(definition.labels)) {
+        const decoded = codeFromExifNumber(scheme, Number(code));
+        expect(decoded).toEqual({
+          ok: true,
+          value: {kind: 'code', scheme, code, label},
+        });
+        if (decoded.ok) {
+          expect(codeToExifNumber(decoded.value)).toEqual({
+            ok: true,
+            value: Number(code),
+          });
+        }
+      }
+      for (const [text, code] of Object.entries(definition.xmp)) {
+        const decoded = codeFromXmpValue(scheme, text);
+        expect(decoded.ok).toBe(true);
+        if (decoded.ok) {
+          expect(decoded.value.code).toBe(code);
+          expect(decoded.value.label).toBe(definition.labels[code]);
+          const encoded = codeToXmpValue(decoded.value);
+          expect(encoded.ok).toBe(true);
+          if (encoded.ok) {
+            expect(definition.xmp[encoded.value]).toBe(code);
+          }
+        }
+      }
+      const unknown = codeFromExifNumber(scheme, 12_345);
+      expect(unknown.ok).toBe(true);
+      if (unknown.ok) {
+        expect(unknown.value).toEqual({kind: 'code', scheme, code: '12345'});
+        expect(codeToXmpValue(unknown.value).ok).toBe(false);
+      }
+    }
+    expect(codeFromExifNumber('exif.orientation', -1).ok).toBe(false);
+    expect(codeFromExifNumber('exif.orientation', 1.5).ok).toBe(false);
+    expect(codeFromExifNumber('exif.unknown', 1).ok).toBe(false);
+    expect(codeFromXmpValue('exif.unknown', 'Auto').ok).toBe(false);
+    expect(
+      codeToExifNumber({
+        kind: 'code',
+        scheme: 'exif.orientation',
+        code: '-1',
+      }).ok
+    ).toBe(false);
+    expect(
+      codeToExifNumber({
+        kind: 'code',
+        scheme: 'exif.orientation',
+        code: '01',
+      }).ok
+    ).toBe(false);
+    expect(
+      codeToExifNumber({
+        kind: 'code',
+        scheme: 'exif.orientation',
+        code: '4294967296',
+      }).ok
+    ).toBe(false);
+    expect(
+      codeToXmpValue({kind: 'code', scheme: 'exif.unknown', code: '1'}).ok
+    ).toBe(false);
+    const standardFlashCodes = [
+      0x00, 0x01, 0x05, 0x07, 0x08, 0x09, 0x0d, 0x0f, 0x10, 0x14, 0x18, 0x19,
+      0x1d, 0x1f, 0x20, 0x30, 0x41, 0x45, 0x47, 0x49, 0x4d, 0x4f, 0x59, 0x5d,
+      0x5f,
+    ];
+    for (let input = -1; input <= 0x1_00; input += 1) {
+      expect(decodeExifFlash(input).ok).toBe(
+        standardFlashCodes.includes(input)
+      );
+    }
+    for (const input of standardFlashCodes) {
+      const decoded = decodeExifFlash(input);
+      expect(decoded.ok).toBe(true);
+      if (decoded.ok) {
+        const encoded = encodeExifFlash(decoded.value);
+        expect(encoded.ok).toBe(true);
+        if (encoded.ok) {
+          const again = decodeExifFlash(encoded.value);
+          expect(again).toEqual({ok: true, value: decoded.value});
+        }
+      }
+    }
+  });
+
+  test('enforces coordinate limits and rejects malformed helper inputs', () => {
+    const zero = {numerator: 0, denominator: 1};
+    const cases = [
+      [[{numerator: 90, denominator: 1}, zero, zero], 'N', 'latitude', 'known'],
+      [[{numerator: 90, denominator: 1}, zero, zero], 'S', 'latitude', 'known'],
+      [
+        [{numerator: 90, denominator: 1}, zero, {numerator: 1, denominator: 1}],
+        'N',
+        'latitude',
+        'invalid',
+      ],
+      [
+        [{numerator: 180, denominator: 1}, zero, zero],
+        'E',
+        'longitude',
+        'known',
+      ],
+      [
+        [{numerator: 180, denominator: 1}, zero, zero],
+        'W',
+        'longitude',
+        'known',
+      ],
+      [
+        [
+          {numerator: 180, denominator: 1},
+          zero,
+          {numerator: 1, denominator: 1},
+        ],
+        'W',
+        'longitude',
+        'invalid',
+      ],
+      [
+        [
+          {numerator: 59, denominator: 1},
+          {numerator: 60, denominator: 1},
+          zero,
+        ],
+        'N',
+        'latitude',
+        'invalid',
+      ],
+      [
+        [
+          {numerator: 59, denominator: 1},
+          {numerator: 59, denominator: 1},
+          {numerator: 60, denominator: 1},
+        ],
+        'N',
+        'latitude',
+        'invalid',
+      ],
+      [
+        [{numerator: -1, denominator: 1}, zero, zero],
+        'N',
+        'latitude',
+        'invalid',
+      ],
+      [
+        [{numerator: 1, denominator: 1}, zero, zero],
+        '',
+        'latitude',
+        'incomplete',
+      ],
+      [
+        [{numerator: 1, denominator: 1}, zero, zero],
+        'E',
+        'latitude',
+        'invalid',
+      ],
+    ] as const;
+    for (const [degrees, reference, axis, expectedState] of cases) {
+      expect(parseExifCoordinate(degrees, reference, axis).state).toBe(
+        expectedState
+      );
+    }
+    expect(parseExifCoordinate(null, 'N', 'latitude').state).toBe('invalid');
+    expect(
+      parseExifCoordinate(
+        [
+          {numerator: 10, denominator: 1},
+          {numerator: 30, denominator: 1},
+          zero,
+        ],
+        'S',
+        'latitude'
+      ).value?.degrees
+    ).toBeCloseTo(-10.5, 12);
+    expect(
+      coordinateToExifParts({
+        kind: 'coordinate',
+        axis: 'latitude',
+        degrees: 90.0001,
+      }).ok
+    ).toBe(false);
+    expect(
+      coordinateToExifParts({
+        kind: 'coordinate',
+        axis: 'longitude',
+        degrees: -180,
+      })
+    ).toEqual({
+      ok: true,
+      value: {
+        degrees: [
+          {numerator: 180, denominator: 1},
+          {numerator: 0, denominator: 1},
+          {numerator: 0, denominator: 1_000_000},
+        ],
+        reference: 'W',
+      },
+    });
+    expect(shutterSpeedToApex(0)).toBeNull();
+    expect(shutterSpeedToApex(-1)).toBeNull();
+    expect(shutterSpeedToApex(Number.NaN)).toBeNull();
+    expect(shutterSpeedToApex(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(apertureToApex(0)).toBeNull();
+    expect(apertureToApex(-2)).toBeNull();
+    expect(apertureToApex(Number.NaN)).toBeNull();
+    expect(shutterSpeedFromApex({numerator: -2000, denominator: 1})).toBeNull();
+    expect(apertureFromApex({numerator: 2048, denominator: 1})).toBeNull();
+    expect(rational(1, 0)).toBeNull();
+    expect(rational(1.5, 2)).toBeNull();
+    expect(
+      measureFromRational({numerator: 1, denominator: 0}, 'mm')
+    ).toBeNull();
+    expect(formatExifOffset(1440)).toBeNull();
+    expect(formatExifOffset(-1440)).toBeNull();
+    expect(formatExifOffset(1.5)).toBeNull();
+    expect(
+      formatGpsTime({
+        kind: 'temporal',
+        includesDate: false,
+        includesTime: true,
+        hour: 1,
+        minute: 2,
+        zone: 'defined-utc',
+        utcOffsetMinutes: 0,
+        precision: 'minute',
+      })
+    ).toBeNull();
   });
 });
 
