@@ -1,6 +1,6 @@
 import {deflateSync, Inflate} from 'fflate/browser';
 import {DEFAULT_LIMITS} from '../core/limits.ts';
-import {err, ok} from '../core/result.ts';
+import {errorResult, ok} from '../core/result.ts';
 import type {Limits, Result} from '../core/model.ts';
 import {decodeUtf8, encodeUtf8} from '../core/values.ts';
 
@@ -91,7 +91,10 @@ function readU64(view: DataView, offset: number): Result<number> {
   const value = high * 0x1_00_00_00_00 + low;
   return Number.isSafeInteger(value)
     ? ok(value)
-    : err('ZIP_INVALID', 'ZIP64 64-bit value exceeds the safe integer range.');
+    : errorResult(
+        'ZIP_INVALID',
+        'ZIP64 64-bit value exceeds the safe integer range.'
+      );
 }
 
 function decodeName(rawName: Uint8Array, flags: number): Result<string> {
@@ -99,7 +102,7 @@ function decodeName(rawName: Uint8Array, flags: number): Result<string> {
     const decoded = decodeUtf8(rawName);
     return decoded.ok
       ? decoded
-      : err('ZIP_NAME_INVALID', decoded.error.message);
+      : errorResult('ZIP_NAME_INVALID', decoded.error.message);
   }
   let name = '';
   for (const byte of rawName) {
@@ -173,10 +176,13 @@ function readEndRecord(
     usesZip64 = true;
     const locatorOffset = eocdOffset - 20;
     if (locatorOffset < 0) {
-      return err('ZIP_INVALID', 'ZIP64 locator is missing before the EOCD.');
+      return errorResult(
+        'ZIP_INVALID',
+        'ZIP64 locator is missing before the EOCD.'
+      );
     }
     if (view.getUint32(locatorOffset, true) !== ZIP64_LOCATOR_SIGNATURE) {
-      return err('ZIP_INVALID', 'ZIP64 locator signature is missing.');
+      return errorResult('ZIP_INVALID', 'ZIP64 locator signature is missing.');
     }
     const zip64Disk = view.getUint32(locatorOffset + 4, true);
     const diskCount = view.getUint32(locatorOffset + 8, true);
@@ -185,7 +191,7 @@ function readEndRecord(
       return zip64Offset;
     }
     if (zip64Disk !== 0 || diskCount !== 1) {
-      return err(
+      return errorResult(
         'UNSUPPORTED_FEATURE',
         'Multi-disk ZIP archives are outside the supported variant.'
       );
@@ -194,7 +200,7 @@ function readEndRecord(
       zip64Offset.value + 56 > bytes.byteLength ||
       view.getUint32(zip64Offset.value, true) !== ZIP64_EOCD_SIGNATURE
     ) {
-      return err(
+      return errorResult(
         'ZIP_INVALID',
         'ZIP64 EOCD record is missing or out of bounds.'
       );
@@ -206,14 +212,14 @@ function readEndRecord(
     const size = readU64(view, zip64Offset.value + 40);
     const offset = readU64(view, zip64Offset.value + 48);
     if (!diskEntries.ok || !totalEntries.ok || !size.ok || !offset.ok) {
-      return err('ZIP_INVALID', 'ZIP64 EOCD fields are malformed.');
+      return errorResult('ZIP_INVALID', 'ZIP64 EOCD fields are malformed.');
     }
     if (
       zip64DiskNumber !== 0 ||
       zip64CentralDisk !== 0 ||
       diskEntries.value !== totalEntries.value
     ) {
-      return err(
+      return errorResult(
         'UNSUPPORTED_FEATURE',
         'Multi-disk ZIP archives are outside the supported variant.'
       );
@@ -224,13 +230,13 @@ function readEndRecord(
     centralOffset = offset.value;
   }
   if (disk !== 0 || centralDisk !== 0 || entriesDisk !== entriesTotal) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'Multi-disk ZIP archives are outside the supported variant.'
     );
   }
   if (entriesTotal > limits.maxContainerEntries) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       'ZIP entry count exceeds maxContainerEntries.'
     );
@@ -239,7 +245,10 @@ function readEndRecord(
     centralOffset + centralSize > eocdOffset ||
     centralOffset + centralSize > bytes.byteLength
   ) {
-    return err('ZIP_INVALID', 'ZIP central directory is out of bounds.');
+    return errorResult(
+      'ZIP_INVALID',
+      'ZIP central directory is out of bounds.'
+    );
   }
   return ok({
     entries: entriesTotal,
@@ -255,11 +264,11 @@ export function parseZip(
   limits: Limits = DEFAULT_LIMITS
 ): Result<ZipArchive> {
   if (bytes.byteLength > limits.maxInputBytes) {
-    return err('LIMIT_EXCEEDED', 'ZIP input exceeds maxInputBytes.');
+    return errorResult('LIMIT_EXCEEDED', 'ZIP input exceeds maxInputBytes.');
   }
   const eocdOffset = findEocd(bytes);
   if (eocdOffset === null) {
-    return err(
+    return errorResult(
       'ZIP_INVALID',
       'ZIP end-of-central-directory record was not found.'
     );
@@ -279,7 +288,7 @@ export function parseZip(
       cursor + 46 > centralEnd ||
       readU32(view, cursor) !== CENTRAL_SIGNATURE
     ) {
-      return err(
+      return errorResult(
         'ZIP_INVALID',
         'ZIP central directory entry is missing or truncated.'
       );
@@ -302,7 +311,7 @@ export function parseZip(
     let localHeaderOffset = readU32(view, cursor + 42);
     const variableEnd = cursor + 46 + nameLength + extraLength + commentLength;
     if (variableEnd > centralEnd) {
-      return err(
+      return errorResult(
         'ZIP_INVALID',
         'ZIP central directory variable fields exceed the directory.'
       );
@@ -329,7 +338,7 @@ export function parseZip(
       );
       const read64 = (): Result<number> => {
         if (zcursor + 8 > zip64.data.byteLength) {
-          return err('ZIP_INVALID', 'ZIP64 extra field is truncated.');
+          return errorResult('ZIP_INVALID', 'ZIP64 extra field is truncated.');
         }
         const value = readU64(
           new DataView(zip64.data.buffer, zip64.data.byteOffset + zcursor, 8),
@@ -364,7 +373,10 @@ export function parseZip(
       }
       if (diskStart === 0xff_ff) {
         if (zcursor + 4 > zip64.data.byteLength) {
-          return err('ZIP_INVALID', 'ZIP64 disk-start field is truncated.');
+          return errorResult(
+            'ZIP_INVALID',
+            'ZIP64 disk-start field is truncated.'
+          );
         }
         diskStart = zip64View.getUint32(zcursor, true);
         zcursor += 4;
@@ -372,7 +384,7 @@ export function parseZip(
       }
     }
     if (diskStart !== 0) {
-      return err(
+      return errorResult(
         'UNSUPPORTED_FEATURE',
         'Multi-disk ZIP archives are outside the supported variant.'
       );
@@ -384,7 +396,7 @@ export function parseZip(
     const unicodePath = extras.find((field) => field.id === EXTRA_UNICODE_PATH);
     if (unicodePath) {
       if (unicodePath.data.byteLength < 5 || unicodePath.data[0] !== 1) {
-        return err(
+        return errorResult(
           'ZIP_NAME_AMBIGUOUS',
           'ZIP Unicode-path extra field is malformed.'
         );
@@ -395,24 +407,30 @@ export function parseZip(
         4
       ).getUint32(0, true);
       if (expectedCrc !== crc32(rawName)) {
-        return err(
+        return errorResult(
           'ZIP_NAME_AMBIGUOUS',
           'ZIP Unicode-path extra field CRC does not match the item name.'
         );
       }
       const alternate = decodeUtf8(unicodePath.data.subarray(5));
       if (!alternate.ok || alternate.value !== decodedName.value) {
-        return err(
+        return errorResult(
           'ZIP_NAME_AMBIGUOUS',
           'ZIP Unicode-path extra field conflicts with the item name.'
         );
       }
     }
     if (localHeaderOffset + 30 > bytes.byteLength) {
-      return err('ZIP_INVALID', 'ZIP local header offset is out of bounds.');
+      return errorResult(
+        'ZIP_INVALID',
+        'ZIP local header offset is out of bounds.'
+      );
     }
     if (readU32(view, localHeaderOffset) !== LOCAL_SIGNATURE) {
-      return err('ZIP_INVALID', 'ZIP local header signature is missing.');
+      return errorResult(
+        'ZIP_INVALID',
+        'ZIP local header signature is missing.'
+      );
     }
     const localFlags = view.getUint16(localHeaderOffset + 6, true);
     const localMethod = view.getUint16(localHeaderOffset + 8, true);
@@ -423,7 +441,7 @@ export function parseZip(
       localMethod !== method ||
       localFlags !== flags
     ) {
-      return err(
+      return errorResult(
         'ZIP_INVALID',
         'ZIP local header and central directory disagree.'
       );
@@ -432,7 +450,7 @@ export function parseZip(
       localHeaderOffset + 30 + localNameLength + localExtraLength >
       bytes.byteLength
     ) {
-      return err(
+      return errorResult(
         'ZIP_INVALID',
         'ZIP local header variable fields are truncated.'
       );
@@ -445,7 +463,7 @@ export function parseZip(
         )
         .every((byte, nameIndex) => byte === rawName[nameIndex])
     ) {
-      return err('ZIP_INVALID', 'ZIP local and central names differ.');
+      return errorResult('ZIP_INVALID', 'ZIP local and central names differ.');
     }
     const localExtra = bytes.subarray(
       localHeaderOffset + 30 + localNameLength,
@@ -455,7 +473,7 @@ export function parseZip(
       localHeaderOffset + 30 + localNameLength + localExtraLength;
     const dataEnd = dataOffset + compressedSize;
     if (dataEnd > bytes.byteLength || dataEnd > end.value.centralOffset) {
-      return err(
+      return errorResult(
         'ZIP_INVALID',
         'ZIP entry data is out of bounds or overlaps the central directory.'
       );
@@ -474,7 +492,7 @@ export function parseZip(
       }
       const descriptorSize = usesZip64 ? 20 : 12;
       if (descriptorCursor + descriptorSize > bytes.byteLength) {
-        return err('ZIP_INVALID', 'ZIP data descriptor is truncated.');
+        return errorResult('ZIP_INVALID', 'ZIP data descriptor is truncated.');
       }
       const descriptorCrc = readU32(view, descriptorCursor);
       let descriptorCompressed: number;
@@ -483,7 +501,10 @@ export function parseZip(
         const compressed = readU64(view, descriptorCursor + 4);
         const uncompressed = readU64(view, descriptorCursor + 12);
         if (!compressed.ok || !uncompressed.ok) {
-          return err('ZIP_INVALID', 'ZIP64 data descriptor is malformed.');
+          return errorResult(
+            'ZIP_INVALID',
+            'ZIP64 data descriptor is malformed.'
+          );
         }
         descriptorCompressed = compressed.value;
         descriptorUncompressed = uncompressed.value;
@@ -496,7 +517,7 @@ export function parseZip(
         descriptorCompressed !== compressedSize ||
         descriptorUncompressed !== uncompressedSize
       ) {
-        return err(
+        return errorResult(
           'ZIP_INVALID',
           'ZIP data descriptor disagrees with the central directory.'
         );
@@ -509,14 +530,14 @@ export function parseZip(
         readU32(view, localHeaderOffset + 18) !== compressedSize ||
         readU32(view, localHeaderOffset + 22) !== uncompressedSize
       ) {
-        return err(
+        return errorResult(
           'ZIP_INVALID',
           'ZIP local sizes or CRC disagree with the central directory.'
         );
       }
     }
     if (compressedSize > limits.maxSingleDecodedValueBytes) {
-      return err(
+      return errorResult(
         'LIMIT_EXCEEDED',
         'ZIP entry compressed size exceeds maxSingleDecodedValueBytes.'
       );
@@ -556,7 +577,7 @@ export function parseZip(
     void externalAttributes;
   }
   if (cursor !== centralEnd) {
-    return err(
+    return errorResult(
       'ZIP_INVALID',
       'ZIP central directory has trailing or uncounted bytes.'
     );
@@ -564,7 +585,7 @@ export function parseZip(
   dataRanges.sort((left, right) => left.start - right.start);
   for (let index = 0; index < dataRanges.length - 1; index += 1) {
     if (dataRanges[index + 1]!.start < dataRanges[index]!.end) {
-      return err('ZIP_INVALID', 'ZIP entry records overlap.');
+      return errorResult('ZIP_INVALID', 'ZIP entry records overlap.');
     }
   }
   return ok({
@@ -585,13 +606,13 @@ export function readZipEntry(
   limits: Limits = DEFAULT_LIMITS
 ): Result<Uint8Array> {
   if (entry.encrypted) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'Encrypted ZIP entries are outside the supported variant.'
     );
   }
   if (entry.uncompressedSize > limits.maxSingleDecodedValueBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       'ZIP entry uncompressed size exceeds maxSingleDecodedValueBytes.'
     );
@@ -600,7 +621,7 @@ export function readZipEntry(
   let data: Uint8Array;
   if (entry.method === 0) {
     if (entry.compressedSize !== entry.uncompressedSize) {
-      return err(
+      return errorResult(
         'ZIP_INVALID',
         'Stored ZIP entry has unequal compressed and uncompressed sizes.'
       );
@@ -622,7 +643,7 @@ export function readZipEntry(
       });
       inflater.push(compressed, true);
       if (total !== entry.uncompressedSize) {
-        return err(
+        return errorResult(
           'ZIP_INVALID',
           'ZIP deflate output size disagrees with the central directory.'
         );
@@ -634,19 +655,22 @@ export function readZipEntry(
         cursor += chunk.byteLength;
       }
     } catch {
-      return err(
+      return errorResult(
         'ZIP_INVALID',
         'ZIP deflate data is corrupt or exceeds its declared size.'
       );
     }
   } else {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       `ZIP compression method ${entry.method} is not supported.`
     );
   }
   if (crc32(data) !== entry.crc32) {
-    return err('ZIP_INVALID', 'ZIP entry CRC32 does not match its data.');
+    return errorResult(
+      'ZIP_INVALID',
+      'ZIP entry CRC32 does not match its data.'
+    );
   }
   return ok(data);
 }
@@ -657,7 +681,7 @@ export function rewriteZipEntries(
   limits: Limits = DEFAULT_LIMITS
 ): Result<Uint8Array> {
   if (archive.usesZip64) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'Rewriting a ZIP64 archive is not supported in this helper.'
     );
@@ -665,14 +689,17 @@ export function rewriteZipEntries(
   const byName = new Map(archive.entries.map((entry) => [entry.name, entry]));
   for (const name of replacements.keys()) {
     if (!byName.has(name)) {
-      return err('ZIP_EDIT_INVALID', `ZIP entry "${name}" does not exist.`);
+      return errorResult(
+        'ZIP_EDIT_INVALID',
+        `ZIP entry "${name}" does not exist.`
+      );
     }
   }
   const localOrder = [...archive.entries].sort(
     (left, right) => left.localHeaderOffset - right.localHeaderOffset
   );
   if (archive.entries.length > 0xff_ff) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'Writing ZIP64 entry counts is not supported in this helper.'
     );
@@ -702,13 +729,13 @@ export function rewriteZipEntries(
         continue;
       }
       if (entry.encrypted) {
-        return err(
+        return errorResult(
           'UNSUPPORTED_FEATURE',
           'Cannot rewrite an encrypted ZIP entry.'
         );
       }
       if (entry.method !== 0 && entry.method !== 8) {
-        return err(
+        return errorResult(
           'UNSUPPORTED_FEATURE',
           `Cannot recompress ZIP entry with method ${entry.method}.`
         );
@@ -722,7 +749,7 @@ export function rewriteZipEntries(
         compressed.byteLength > 0xff_ff_ff_ff ||
         replacement.byteLength > 0xff_ff_ff_ff
       ) {
-        return err(
+        return errorResult(
           'UNSUPPORTED_FEATURE',
           'Changing a ZIP64-sized entry is not supported.'
         );
@@ -752,7 +779,7 @@ export function rewriteZipEntries(
       append(archive.bytes.slice(sourceCursor, archive.centralDirectoryOffset));
     }
   } catch {
-    return err('LIMIT_EXCEEDED', 'ZIP output exceeds maxOutputBytes.');
+    return errorResult('LIMIT_EXCEEDED', 'ZIP output exceeds maxOutputBytes.');
   }
   const centralOffset = outputLength;
   for (const entry of archive.entries) {
@@ -760,7 +787,7 @@ export function rewriteZipEntries(
     const view = new DataView(header.buffer);
     const localOffset = newOffsets.get(entry)!;
     if (localOffset > 0xff_ff_ff_ff) {
-      return err(
+      return errorResult(
         'UNSUPPORTED_FEATURE',
         'ZIP64 local-header offsets are not written by this helper.'
       );
@@ -776,7 +803,7 @@ export function rewriteZipEntries(
         compressed > 0xff_ff_ff_ff ||
         replacement.byteLength > 0xff_ff_ff_ff
       ) {
-        return err(
+        return errorResult(
           'UNSUPPORTED_FEATURE',
           'ZIP64 sizes are not written by this helper.'
         );
@@ -793,7 +820,7 @@ export function rewriteZipEntries(
   }
   const centralSize = outputLength - centralOffset;
   if (centralOffset > 0xff_ff_ff_ff || centralSize > 0xff_ff_ff_ff) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'ZIP64 central directory offsets are not written by this helper.'
     );
@@ -811,7 +838,7 @@ export function rewriteZipEntries(
   append(eocd);
   append(archive.comment);
   if (outputLength > limits.maxOutputBytes) {
-    return err('LIMIT_EXCEEDED', 'ZIP output exceeds maxOutputBytes.');
+    return errorResult('LIMIT_EXCEEDED', 'ZIP output exceeds maxOutputBytes.');
   }
   const output = new Uint8Array(outputLength);
   let cursor = 0;
@@ -833,7 +860,7 @@ export function buildZip(
   limits: Limits = DEFAULT_LIMITS
 ): Result<Uint8Array> {
   if (entries.length > 0xff_ff) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'Building ZIP64 entry counts is not supported in this helper.'
     );
@@ -848,7 +875,7 @@ export function buildZip(
   for (const entry of entries) {
     const rawName = encodeUtf8(entry.name);
     if (rawName.byteLength > 0xff_ff) {
-      return err('ZIP_INVALID', 'ZIP entry name is too long.');
+      return errorResult('ZIP_INVALID', 'ZIP entry name is too long.');
     }
     const useDeflate = entry.method !== 'stored';
     const method = useDeflate ? 8 : 0;
@@ -860,7 +887,7 @@ export function buildZip(
       entry.data.byteLength > 0xff_ff_ff_ff ||
       localLength > 0xff_ff_ff_ff
     ) {
-      return err(
+      return errorResult(
         'UNSUPPORTED_FEATURE',
         'Building a ZIP64-sized entry is not supported.'
       );
@@ -910,7 +937,7 @@ export function buildZip(
     centralSize += chunk.byteLength;
   }
   if (centralSize > 0xff_ff_ff_ff || localLength > 0xff_ff_ff_ff) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'Building a ZIP64-sized archive is not supported.'
     );
@@ -927,7 +954,7 @@ export function buildZip(
   view.setUint16(20, 0, true);
   const total = localLength + centralSize + 22;
   if (total > limits.maxOutputBytes) {
-    return err('LIMIT_EXCEEDED', 'Built ZIP exceeds maxOutputBytes.');
+    return errorResult('LIMIT_EXCEEDED', 'Built ZIP exceeds maxOutputBytes.');
   }
   const output = new Uint8Array(total);
   let cursor = 0;

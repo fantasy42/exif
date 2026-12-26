@@ -1,5 +1,5 @@
 import {DEFAULT_LIMITS} from '../core/limits.ts';
-import {err, ok} from '../core/result.ts';
+import {errorResult, ok} from '../core/result.ts';
 import type {Diagnostic, Limits, Result} from '../core/model.ts';
 import {decodeAscii, decodeUtf16} from '../core/values.ts';
 
@@ -56,13 +56,13 @@ export function parseIccProfile(
   limits: Limits = DEFAULT_LIMITS
 ): Result<IccProfile> {
   if (bytes.byteLength > limits.maxInputBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `ICC profile is ${bytes.byteLength} bytes; maxInputBytes is ${limits.maxInputBytes}.`
     );
   }
   if (bytes.byteLength < ICC_HEADER_SIZE + 4) {
-    return err(
+    return errorResult(
       'ICC_INVALID',
       'ICC profile is shorter than its header and tag count.'
     );
@@ -70,13 +70,13 @@ export function parseIccProfile(
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const profileSize = view.getUint32(0, false);
   if (profileSize < ICC_HEADER_SIZE + 4 || profileSize > bytes.byteLength) {
-    return err(
+    return errorResult(
       'ICC_INVALID',
       'ICC header profile size is invalid for this buffer.'
     );
   }
   if (ascii4(bytes.subarray(36, 40)) !== 'acsp') {
-    return err('ICC_INVALID', 'ICC header signature is not acsp.');
+    return errorResult('ICC_INVALID', 'ICC header signature is not acsp.');
   }
   const diagnostics: Array<Diagnostic> = [];
   if (profileSize !== bytes.byteLength) {
@@ -105,11 +105,17 @@ export function parseIccProfile(
   };
   const tagCount = view.getUint32(ICC_HEADER_SIZE, false);
   if (tagCount > limits.maxCollectionItems) {
-    return err('LIMIT_EXCEEDED', 'ICC tag count exceeds maxCollectionItems.');
+    return errorResult(
+      'LIMIT_EXCEEDED',
+      'ICC tag count exceeds maxCollectionItems.'
+    );
   }
   const tableEnd = ICC_HEADER_SIZE + 4 + tagCount * 12;
   if (tableEnd > bytes.byteLength) {
-    return err('ICC_INVALID', 'ICC tag table extends beyond the input.');
+    return errorResult(
+      'ICC_INVALID',
+      'ICC tag table extends beyond the input.'
+    );
   }
   const tags: Array<IccTag> = [];
   const ranges: Array<{start: number; end: number; label: string}> = [];
@@ -124,7 +130,7 @@ export function parseIccProfile(
       offset + size > bytes.byteLength ||
       !Number.isSafeInteger(offset + size)
     ) {
-      return err(
+      return errorResult(
         size > limits.maxSingleDecodedValueBytes
           ? 'LIMIT_EXCEEDED'
           : 'ICC_INVALID',
@@ -290,14 +296,17 @@ export interface JpegIccChunk {
 export function parseJpegIccChunk(payload: Uint8Array): Result<JpegIccChunk> {
   const header = JPEG_ICC_PROFILE_HEADER;
   if (payload.byteLength < header.length + 2) {
-    return err(
+    return errorResult(
       'ICC_CHUNK_INVALID',
       'JPEG ICC_PROFILE payload is shorter than its header.'
     );
   }
   for (let index = 0; index < header.length; index += 1) {
     if (payload[index] !== header.charCodeAt(index)) {
-      return err('ICC_CHUNK_INVALID', 'JPEG ICC_PROFILE signature is missing.');
+      return errorResult(
+        'ICC_CHUNK_INVALID',
+        'JPEG ICC_PROFILE signature is missing.'
+      );
     }
   }
   const sequence = payload[header.length]!;
@@ -308,7 +317,7 @@ export function parseJpegIccChunk(payload: Uint8Array): Result<JpegIccChunk> {
     sequence > total ||
     payload.byteLength <= header.length + 2
   ) {
-    return err(
+    return errorResult(
       'ICC_CHUNK_INVALID',
       'JPEG ICC_PROFILE sequence or total is invalid.'
     );
@@ -325,7 +334,7 @@ export function reassembleJpegIccChunks(
   limits: Limits = DEFAULT_LIMITS
 ): Result<Uint8Array> {
   if (payloads.length === 0) {
-    return err(
+    return errorResult(
       'ICC_CHUNK_INVALID',
       'No JPEG ICC_PROFILE chunks were supplied.'
     );
@@ -340,7 +349,7 @@ export function reassembleJpegIccChunks(
     if (total === -1) {
       total = parsed.value.total;
     } else if (parsed.value.total !== total) {
-      return err(
+      return errorResult(
         'ICC_CHUNK_INVALID',
         'JPEG ICC_PROFILE chunks disagree about the total.'
       );
@@ -348,7 +357,7 @@ export function reassembleJpegIccChunks(
     chunks.push(parsed.value);
   }
   if (chunks.length !== total) {
-    return err(
+    return errorResult(
       'ICC_CHUNK_INVALID',
       'JPEG ICC_PROFILE chunk sequence is incomplete.'
     );
@@ -357,14 +366,14 @@ export function reassembleJpegIccChunks(
   let size = 0;
   for (let index = 0; index < chunks.length; index += 1) {
     if (chunks[index]!.sequence !== index + 1) {
-      return err(
+      return errorResult(
         'ICC_CHUNK_INVALID',
         'JPEG ICC_PROFILE sequence numbers are not contiguous.'
       );
     }
     size += chunks[index]!.data.byteLength;
     if (size > limits.maxSingleDecodedValueBytes) {
-      return err(
+      return errorResult(
         'LIMIT_EXCEEDED',
         'Reassembled ICC profile exceeds maxSingleDecodedValueBytes.'
       );

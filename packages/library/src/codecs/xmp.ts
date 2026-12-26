@@ -1,5 +1,5 @@
 import {DEFAULT_LIMITS} from '../core/limits.ts';
-import {err, ok} from '../core/result.ts';
+import {errorResult, ok} from '../core/result.ts';
 import type {Diagnostic, Limits, RawValue, Result} from '../core/model.ts';
 import {
   XML_NAMESPACE,
@@ -293,7 +293,7 @@ export function parseXmp(
   }
   const rdf = xml.value.elements.find((element) => isRdf(element, 'RDF'));
   if (!rdf) {
-    return err('XMP_INVALID', 'XMP packet has no rdf:RDF element.');
+    return errorResult('XMP_INVALID', 'XMP packet has no rdf:RDF element.');
   }
   const properties: Array<XmpProperty> = [];
   for (const description of rdf.children) {
@@ -374,7 +374,7 @@ export function replaceXmpLeafText(
   text: string
 ): Result<Uint8Array> {
   if (leaf.kind !== 'simple') {
-    return err(
+    return errorResult(
       'XMP_EDIT_BLOCKED',
       'Only simple XMP leaf values can be replaced here.'
     );
@@ -391,16 +391,16 @@ export function replaceXmpLeafText(
   }
   const element = leaf.source?.element;
   if (!element) {
-    return err('XMP_EDIT_BLOCKED', 'XMP leaf has no source element.');
+    return errorResult('XMP_EDIT_BLOCKED', 'XMP leaf has no source element.');
   }
   if (element.children.length > 0) {
-    return err(
+    return errorResult(
       'XMP_EDIT_BLOCKED',
       'A simple XMP leaf unexpectedly contains child elements.'
     );
   }
   if (element.textSegments.length > 1) {
-    return err(
+    return errorResult(
       'XMP_EDIT_BLOCKED',
       'XMP leaf is split across multiple text/CDATA nodes; a lossless single-range edit is not available.'
     );
@@ -409,7 +409,7 @@ export function replaceXmpLeafText(
     const segment = element.textSegments[0]!;
     if (segment.kind === 'cdata') {
       if (text.includes(']]>')) {
-        return err(
+        return errorResult(
           'XMP_EDIT_BLOCKED',
           'CDATA replacement text contains the CDATA terminator.'
         );
@@ -472,20 +472,20 @@ export function buildXmpPacket(
   }> = [];
   for (const property of properties) {
     if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(property.prefix)) {
-      return err(
+      return errorResult(
         'XMP_BUILD_INVALID',
         `Invalid XMP prefix "${property.prefix}".`
       );
     }
     if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(property.localName)) {
-      return err(
+      return errorResult(
         'XMP_BUILD_INVALID',
         `Invalid XMP local name "${property.localName}".`
       );
     }
     const existing = namespaces.get(property.prefix);
     if (existing !== undefined && existing !== property.namespaceUri) {
-      return err(
+      return errorResult(
         'XMP_BUILD_INVALID',
         `Prefix "${property.prefix}" is bound to more than one namespace.`
       );
@@ -550,11 +550,14 @@ export function reassembleExtendedXmp(
   limits: Limits = DEFAULT_LIMITS
 ): Result<Uint8Array> {
   if (chunks.length === 0) {
-    return err('XMP_EXTENDED_INVALID', 'Extended XMP chunks are empty.');
+    return errorResult(
+      'XMP_EXTENDED_INVALID',
+      'Extended XMP chunks are empty.'
+    );
   }
   const first = chunks[0]!;
   if (!/^[0-9a-fA-F]{32}$/.test(first.guid)) {
-    return err(
+    return errorResult(
       'XMP_EXTENDED_INVALID',
       'Extended XMP GUID must be 32 hexadecimal characters.'
     );
@@ -564,7 +567,7 @@ export function reassembleExtendedXmp(
     first.totalLength <= 0 ||
     first.totalLength > limits.maxSingleDecodedValueBytes
   ) {
-    return err(
+    return errorResult(
       'XMP_EXTENDED_INVALID',
       'Extended XMP total length is invalid or over a limit.'
     );
@@ -581,7 +584,7 @@ export function reassembleExtendedXmp(
       chunk.offset !== cursor ||
       chunk.offset + chunk.data.length > first.totalLength
     ) {
-      return err(
+      return errorResult(
         'XMP_EXTENDED_INVALID',
         'Extended XMP chunks have inconsistent metadata, gaps, overlaps or order bounds.'
       );
@@ -590,7 +593,7 @@ export function reassembleExtendedXmp(
     cursor += chunk.data.length;
   }
   if (cursor !== first.totalLength) {
-    return err(
+    return errorResult(
       'XMP_EXTENDED_INVALID',
       'Extended XMP chunks do not cover the total length.'
     );
@@ -604,13 +607,13 @@ export function splitExtendedXmp(
   maxChunkData = 65_458
 ): Result<Array<ExtendedXmpChunk>> {
   if (!/^[0-9a-fA-F]{32}$/.test(guid)) {
-    return err(
+    return errorResult(
       'XMP_EXTENDED_INVALID',
       'Extended XMP GUID must be 32 hexadecimal characters.'
     );
   }
   if (!Number.isSafeInteger(maxChunkData) || maxChunkData <= 0) {
-    return err(
+    return errorResult(
       'XMP_EXTENDED_INVALID',
       'Maximum chunk data length must be positive.'
     );

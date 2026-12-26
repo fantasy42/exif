@@ -1,4 +1,4 @@
-import {err, ok} from '../core/result.ts';
+import {errorResult, ok} from '../core/result.ts';
 import type {Result} from '../core/model.ts';
 import {decodeUtf8} from '../core/values.ts';
 import {DEFAULT_LIMITS} from '../core/limits.ts';
@@ -28,7 +28,7 @@ function parsePercentSegment(
   for (let index = 0; index < segment.length; index += 1) {
     const code = segment.charCodeAt(index);
     if (code > 0x7f && !allowRawNonAscii) {
-      return err(
+      return errorResult(
         'OPC_PART_NAME_INVALID',
         'A ZIP item name contains a non-ASCII character; it must be percent-encoded.'
       );
@@ -45,11 +45,17 @@ function parsePercentSegment(
     }
     if (segment[index] === '%') {
       if (index + 2 >= segment.length) {
-        return err('OPC_PART_NAME_INVALID', 'A percent escape is truncated.');
+        return errorResult(
+          'OPC_PART_NAME_INVALID',
+          'A percent escape is truncated.'
+        );
       }
       const hex = segment.slice(index + 1, index + 3);
       if (!/^[0-9a-fA-F]{2}$/.test(hex)) {
-        return err('OPC_PART_NAME_INVALID', 'A percent escape is malformed.');
+        return errorResult(
+          'OPC_PART_NAME_INVALID',
+          'A percent escape is malformed.'
+        );
       }
       bytes.push(Number.parseInt(hex, 16));
       index += 2;
@@ -59,13 +65,13 @@ function parsePercentSegment(
   }
   const decoded = decodeUtf8(Uint8Array.from(bytes));
   if (!decoded.ok) {
-    return err(
+    return errorResult(
       'OPC_PART_NAME_INVALID',
       'Percent-decoded part-name bytes are not valid UTF-8.'
     );
   }
   if (decoded.value.includes('/') || decoded.value.includes('\\')) {
-    return err(
+    return errorResult(
       'OPC_PART_NAME_INVALID',
       'An encoded slash or backslash is not allowed inside a part-name segment.'
     );
@@ -83,14 +89,14 @@ export function mapLogicalPartNameToZipName(
     logicalPartName.includes('\\') ||
     logicalPartName.includes('\u0000')
   ) {
-    return err(
+    return errorResult(
       'OPC_PART_NAME_INVALID',
       'A logical part name must start with "/" and contain no query, fragment, backslash or NUL.'
     );
   }
   const segments = logicalPartName.slice(1).split('/');
   if (segments.some((segment) => segment.length === 0)) {
-    return err(
+    return errorResult(
       'OPC_PART_NAME_INVALID',
       'A logical part name cannot contain an empty segment.'
     );
@@ -107,7 +113,7 @@ export function mapLogicalPartNameToZipName(
       decoded.value === '.' ||
       decoded.value === '..'
     ) {
-      return err(
+      return errorResult(
         'OPC_PART_NAME_INVALID',
         'A logical part name cannot contain dot segments.'
       );
@@ -128,7 +134,10 @@ export function mapLogicalPartNameToZipName(
   const result = encodedSegments.join('/');
   for (let index = 0; index < result.length; index += 1) {
     if (result.charCodeAt(index) > 0x7f) {
-      return err('OPC_PART_NAME_INVALID', 'Mapped ZIP item name is not ASCII.');
+      return errorResult(
+        'OPC_PART_NAME_INVALID',
+        'Mapped ZIP item name is not ASCII.'
+      );
     }
   }
   return ok(result);
@@ -141,14 +150,14 @@ export function mapZipNameToLogicalPartName(zipName: string): Result<string> {
     zipName.includes('\\') ||
     zipName.includes('\u0000')
   ) {
-    return err(
+    return errorResult(
       'OPC_PART_NAME_INVALID',
       'ZIP item name is not a relative URI item name.'
     );
   }
   const segments = zipName.split('/');
   if (segments.some((segment) => segment.length === 0)) {
-    return err(
+    return errorResult(
       'OPC_PART_NAME_INVALID',
       'ZIP item name contains an empty segment.'
     );
@@ -165,7 +174,7 @@ export function mapZipNameToLogicalPartName(zipName: string): Result<string> {
       decoded.value === '.' ||
       decoded.value === '..'
     ) {
-      return err(
+      return errorResult(
         'OPC_PART_NAME_INVALID',
         'ZIP item name contains a dot segment.'
       );
@@ -215,7 +224,7 @@ export function checkOpcPartNames(
     for (const key of collisionKeys(partName)) {
       const existing = seen.get(key);
       if (existing !== undefined && existing !== partName) {
-        return err(
+        return errorResult(
           'OPC_PART_NAME_COLLISION',
           `OPC part names "${existing}" and "${partName}" collide after case, normalization or ZIP mapping.`
         );
@@ -244,7 +253,7 @@ export function parseContentTypes(
     root.namespaceUri !== CONTENT_TYPES_NAMESPACE ||
     root.localName !== 'Types'
   ) {
-    return err(
+    return errorResult(
       'OPC_CONTENT_TYPES_INVALID',
       'Content-types root element is not Types.'
     );
@@ -264,14 +273,14 @@ export function parseContentTypes(
       const extension = value('Extension');
       const contentType = value('ContentType');
       if (!extension || !contentType) {
-        return err(
+        return errorResult(
           'OPC_CONTENT_TYPES_INVALID',
           'Default content type lacks Extension or ContentType.'
         );
       }
       const key = extension.toLowerCase();
       if (defaults.has(key)) {
-        return err(
+        return errorResult(
           'OPC_CONTENT_TYPES_INVALID',
           `Duplicate default content type for extension "${extension}".`
         );
@@ -281,13 +290,13 @@ export function parseContentTypes(
       const partName = value('PartName');
       const contentType = value('ContentType');
       if (!partName || !contentType) {
-        return err(
+        return errorResult(
           'OPC_CONTENT_TYPES_INVALID',
           'Override content type lacks PartName or ContentType.'
         );
       }
       if (!partName.startsWith('/')) {
-        return err(
+        return errorResult(
           'OPC_CONTENT_TYPES_INVALID',
           'Override PartName must start with "/".'
         );
@@ -298,7 +307,7 @@ export function parseContentTypes(
       }
       const key = mapped.value.toLowerCase();
       if (overrides.has(key)) {
-        return err(
+        return errorResult(
           'OPC_CONTENT_TYPES_INVALID',
           `Duplicate override content type for "${partName}".`
         );
@@ -347,13 +356,13 @@ function resolveInternalTarget(
     target.includes('\\') ||
     target.includes('\u0000')
   ) {
-    return err(
+    return errorResult(
       'OPC_RELATIONSHIP_TARGET_INVALID',
       'Internal relationship target is an invalid part reference.'
     );
   }
   if (!sourcePart.startsWith('/')) {
-    return err(
+    return errorResult(
       'OPC_RELATIONSHIP_TARGET_INVALID',
       'Relationship source part name must start with "/".'
     );
@@ -367,7 +376,7 @@ function resolveInternalTarget(
   const stack = [...base];
   for (const segment of targetSegments) {
     if (segment.length === 0) {
-      return err(
+      return errorResult(
         'OPC_RELATIONSHIP_TARGET_INVALID',
         'Internal relationship target has an empty segment.'
       );
@@ -379,7 +388,7 @@ function resolveInternalTarget(
     if (segment === '.' || segment === '..') {
       if (segment === '..') {
         if (stack.length === 0) {
-          return err(
+          return errorResult(
             'OPC_RELATIONSHIP_TARGET_INVALID',
             'Internal relationship target escapes the package root.'
           );
@@ -389,7 +398,7 @@ function resolveInternalTarget(
       continue;
     }
     if (decoded.value === '.' || decoded.value === '..') {
-      return err(
+      return errorResult(
         'OPC_RELATIONSHIP_TARGET_INVALID',
         'An encoded dot segment is ambiguous and is rejected.'
       );
@@ -397,7 +406,7 @@ function resolveInternalTarget(
     stack.push(segment);
   }
   if (stack.length === 0) {
-    return err(
+    return errorResult(
       'OPC_RELATIONSHIP_TARGET_INVALID',
       'Internal relationship target resolves to an empty part name.'
     );
@@ -419,7 +428,7 @@ export function parseRelationships(
     root.namespaceUri !== RELATIONSHIPS_NAMESPACE ||
     root.localName !== 'Relationships'
   ) {
-    return err(
+    return errorResult(
       'OPC_RELATIONSHIPS_INVALID',
       'Relationships root element is not Relationships.'
     );
@@ -443,20 +452,20 @@ export function parseRelationships(
     const target = attributeValue('Target');
     const targetMode = attributeValue('TargetMode') ?? 'Internal';
     if (!id || !type || !target) {
-      return err(
+      return errorResult(
         'OPC_RELATIONSHIPS_INVALID',
         'Relationship lacks Id, Type or Target.'
       );
     }
     if (ids.has(id)) {
-      return err(
+      return errorResult(
         'OPC_RELATIONSHIPS_INVALID',
         `Duplicate relationship Id "${id}".`
       );
     }
     ids.add(id);
     if (targetMode !== 'Internal' && targetMode !== 'External') {
-      return err(
+      return errorResult(
         'OPC_RELATIONSHIPS_INVALID',
         `Unknown TargetMode "${targetMode}".`
       );

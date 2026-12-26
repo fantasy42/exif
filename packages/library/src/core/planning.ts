@@ -4,7 +4,7 @@ import {isUint8Array} from './bytes.ts';
 import {resolveLimits} from './limits.ts';
 import {isFieldId} from './registry.ts';
 import type {FieldDefinition} from './registry.ts';
-import {err, ok} from './result.ts';
+import {errorResult, ok} from './result.ts';
 import {encodeUtf8} from './values.ts';
 import {sha256Hex} from './sha256.ts';
 import {temporalValuesEqual} from './values.ts';
@@ -126,7 +126,7 @@ export function normalizeEditRequest(
     }
     const op = raw.op;
     if (op !== 'set' && op !== 'delete') {
-      return err(
+      return errorResult(
         'OPERATION_UNSUPPORTED',
         `Unsupported change op "${String(op)}".`
       );
@@ -135,7 +135,7 @@ export function normalizeEditRequest(
       throw new TypeError('A field change requires a field string.');
     }
     if (!isFieldId(raw.field)) {
-      return err(
+      return errorResult(
         'OPERATION_UNSUPPORTED',
         `Field "${raw.field}" is not in the field registry.`
       );
@@ -146,7 +146,7 @@ export function normalizeEditRequest(
     const subject = raw.subject ?? 'root';
     const key = `${subject}\u0000${raw.field}`;
     if (seen.has(key)) {
-      return err(
+      return errorResult(
         'INVALID_REQUEST',
         `More than one change targets (${subject}, ${raw.field}).`
       );
@@ -183,7 +183,7 @@ export function normalizeEditRequest(
         }
         targets = {mode: 'allExcept', exclude: [...rawTargets.exclude]};
       } else {
-        return err(
+        return errorResult(
           'VALUE_INVALID',
           `Unknown target selector mode "${String(mode)}".`
         );
@@ -191,7 +191,10 @@ export function normalizeEditRequest(
     }
     if (op === 'set') {
       if (!('value' in raw) || raw.value === null || raw.value === undefined) {
-        return err('VALUE_INVALID', 'A set change requires a non-null value.');
+        return errorResult(
+          'VALUE_INVALID',
+          'A set change requires a non-null value.'
+        );
       }
       changes.push({
         op: 'set',
@@ -224,7 +227,7 @@ export function selectOccurrences(
     const known = new Set(view.occurrences.map((occurrence) => occurrence.id));
     for (const id of wanted) {
       if (!known.has(id)) {
-        return err(
+        return errorResult(
           'TARGET_INVALID',
           `Occurrence "${id}" does not belong to field ${view.field} in this subject.`
         );
@@ -241,7 +244,7 @@ export function selectOccurrences(
   const known = new Set(view.occurrences.map((occurrence) => occurrence.id));
   for (const id of excludedIds) {
     if (!known.has(id)) {
-      return err(
+      return errorResult(
         'TARGET_INVALID',
         `Excluded occurrence "${id}" does not belong to field ${view.field} in this subject.`
       );
@@ -259,10 +262,10 @@ export function selectOccurrences(
 
 function validateTextItem(value: TextValue): Result<TextValue> {
   if (typeof value.text !== 'string') {
-    return err('VALUE_INVALID', 'TextValue.text must be a string.');
+    return errorResult('VALUE_INVALID', 'TextValue.text must be a string.');
   }
   if (value.lang !== undefined && typeof value.lang !== 'string') {
-    return err(
+    return errorResult(
       'VALUE_INVALID',
       'TextValue.lang must be a string when present.'
     );
@@ -279,7 +282,7 @@ function validateMeasure(
     !Number.isFinite(value.value) ||
     value.unit !== definition.unit
   ) {
-    return err(
+    return errorResult(
       'VALUE_INVALID',
       `Measure must be finite and use unit ${definition.unit ?? '(none)'}.`
     );
@@ -290,7 +293,7 @@ function validateMeasure(
       !Number.isSafeInteger(value.exact.denominator) ||
       value.exact.denominator === 0
     ) {
-      return err('VALUE_INVALID', 'Measure exact rational is invalid.');
+      return errorResult('VALUE_INVALID', 'Measure exact rational is invalid.');
     }
   }
   return ok({
@@ -301,52 +304,70 @@ function validateMeasure(
 
 function validateTemporal(value: TemporalValue): Result<TemporalValue> {
   if (value.kind !== 'temporal') {
-    return err('VALUE_INVALID', 'Temporal input must be a TemporalValue.');
+    return errorResult(
+      'VALUE_INVALID',
+      'Temporal input must be a TemporalValue.'
+    );
   }
   const dateValues = [value.year, value.month, value.day];
   for (const part of dateValues) {
     if (part !== undefined && (!Number.isInteger(part) || part < 0)) {
-      return err('VALUE_INVALID', 'Temporal date components are invalid.');
+      return errorResult(
+        'VALUE_INVALID',
+        'Temporal date components are invalid.'
+      );
     }
   }
   if (value.month !== undefined && (value.month < 1 || value.month > 12)) {
-    return err('VALUE_INVALID', 'Temporal month must be 1 through 12.');
+    return errorResult('VALUE_INVALID', 'Temporal month must be 1 through 12.');
   }
   if (value.day !== undefined && (value.day < 1 || value.day > 31)) {
-    return err('VALUE_INVALID', 'Temporal day must be 1 through 31.');
+    return errorResult('VALUE_INVALID', 'Temporal day must be 1 through 31.');
   }
   const timeValues = [value.hour, value.minute, value.second];
   for (const part of timeValues) {
     if (part !== undefined && (!Number.isInteger(part) || part < 0)) {
-      return err('VALUE_INVALID', 'Temporal time components are invalid.');
+      return errorResult(
+        'VALUE_INVALID',
+        'Temporal time components are invalid.'
+      );
     }
   }
   if (value.hour !== undefined && value.hour > 23) {
-    return err('VALUE_INVALID', 'Temporal hour must be 0 through 23.');
+    return errorResult('VALUE_INVALID', 'Temporal hour must be 0 through 23.');
   }
   if (value.minute !== undefined && value.minute > 59) {
-    return err('VALUE_INVALID', 'Temporal minute must be 0 through 59.');
+    return errorResult(
+      'VALUE_INVALID',
+      'Temporal minute must be 0 through 59.'
+    );
   }
   if (value.second !== undefined && value.second > 59) {
-    return err('VALUE_INVALID', 'Temporal second must be 0 through 59.');
+    return errorResult(
+      'VALUE_INVALID',
+      'Temporal second must be 0 through 59.'
+    );
   }
   if (
     value.fractionalSecond !== undefined &&
     !/^\d+$/.test(value.fractionalSecond)
   ) {
-    return err(
+    return errorResult(
       'VALUE_INVALID',
       'Temporal fractionalSecond must be decimal digits.'
     );
   }
   if (value.includesDate && value.year === undefined) {
-    return err('VALUE_INVALID', 'A date-bearing temporal value needs a year.');
+    return errorResult(
+      'VALUE_INVALID',
+      'A date-bearing temporal value needs a year.'
+    );
   }
   if (
     value.includesTime &&
     (value.hour === undefined || value.minute === undefined)
   ) {
-    return err(
+    return errorResult(
       'VALUE_INVALID',
       'A time-bearing temporal value needs an hour and minute.'
     );
@@ -356,17 +377,23 @@ function validateTemporal(value: TemporalValue): Result<TemporalValue> {
       !Number.isInteger(value.utcOffsetMinutes) ||
       Math.abs(value.utcOffsetMinutes!) > 23 * 60 + 59
     ) {
-      return err(
+      return errorResult(
         'VALUE_INVALID',
         'A stated zone needs a valid utcOffsetMinutes.'
       );
     }
   } else if (value.zone === 'defined-utc') {
     if (value.utcOffsetMinutes !== 0) {
-      return err('VALUE_INVALID', 'A defined-utc value must have offset 0.');
+      return errorResult(
+        'VALUE_INVALID',
+        'A defined-utc value must have offset 0.'
+      );
     }
   } else if (value.utcOffsetMinutes !== null) {
-    return err('VALUE_INVALID', 'A non-stated zone must have a null offset.');
+    return errorResult(
+      'VALUE_INVALID',
+      'A non-stated zone must have a null offset.'
+    );
   }
   return ok({...value});
 }
@@ -383,12 +410,12 @@ export function normalizeValueInput(
       if (isTypedValue(input) && input.kind === 'text') {
         return validateTextItem(input);
       }
-      return err('VALUE_INVALID', `${definition.id} requires text.`);
+      return errorResult('VALUE_INVALID', `${definition.id} requires text.`);
     }
     case 'text-list': {
       if (Array.isArray(input)) {
         if (!input.every((item) => typeof item === 'string')) {
-          return err(
+          return errorResult(
             'VALUE_INVALID',
             `${definition.id} requires string items.`
           );
@@ -409,12 +436,15 @@ export function normalizeValueInput(
         }
         return ok({kind: 'text-list', items});
       }
-      return err('VALUE_INVALID', `${definition.id} requires a text list.`);
+      return errorResult(
+        'VALUE_INVALID',
+        `${definition.id} requires a text list.`
+      );
     }
     case 'measure': {
       if (typeof input === 'number') {
         if (!Number.isFinite(input)) {
-          return err('VALUE_INVALID', 'Measure value must be finite.');
+          return errorResult('VALUE_INVALID', 'Measure value must be finite.');
         }
         return ok({
           kind: 'measure',
@@ -425,7 +455,10 @@ export function normalizeValueInput(
       if (isTypedValue(input) && input.kind === 'measure') {
         return validateMeasure(input, definition);
       }
-      return err('VALUE_INVALID', `${definition.id} requires a measure.`);
+      return errorResult(
+        'VALUE_INVALID',
+        `${definition.id} requires a measure.`
+      );
     }
     case 'integer-list': {
       let values: Array<number> | null = null;
@@ -433,7 +466,7 @@ export function normalizeValueInput(
         const numeric: Array<number> = [];
         for (const item of input) {
           if (typeof item !== 'number') {
-            return err(
+            return errorResult(
               'VALUE_INVALID',
               'Integer-list items must be safe integers.'
             );
@@ -445,13 +478,13 @@ export function normalizeValueInput(
         values = input.values;
       }
       if (values === null) {
-        return err(
+        return errorResult(
           'VALUE_INVALID',
           `${definition.id} requires an integer list.`
         );
       }
       if (!values.every((value) => Number.isSafeInteger(value))) {
-        return err(
+        return errorResult(
           'VALUE_INVALID',
           'Integer-list items must be safe integers.'
         );
@@ -465,10 +498,13 @@ export function normalizeValueInput(
     }
     case 'code': {
       if (!isTypedValue(input) || input.kind !== 'code') {
-        return err('VALUE_INVALID', `${definition.id} requires a CodeValue.`);
+        return errorResult(
+          'VALUE_INVALID',
+          `${definition.id} requires a CodeValue.`
+        );
       }
       if (input.scheme !== definition.codeScheme) {
-        return err(
+        return errorResult(
           'VALUE_INVALID',
           `${definition.id} requires code scheme ${definition.codeScheme}.`
         );
@@ -486,7 +522,10 @@ export function normalizeValueInput(
       } else if (isTypedValue(input) && input.kind === 'coordinate') {
         coordinate = input;
       } else {
-        return err('VALUE_INVALID', `${definition.id} requires a coordinate.`);
+        return errorResult(
+          'VALUE_INVALID',
+          `${definition.id} requires a coordinate.`
+        );
       }
       const expectedAxis =
         definition.id === 'gps.latitude'
@@ -500,7 +539,7 @@ export function normalizeValueInput(
         !Number.isFinite(coordinate.degrees) ||
         Math.abs(coordinate.degrees) > limit
       ) {
-        return err(
+        return errorResult(
           'VALUE_INVALID',
           `${definition.id} requires a ${expectedAxis} coordinate in [-${limit}, ${limit}].`
         );
@@ -509,7 +548,7 @@ export function normalizeValueInput(
     }
     case 'temporal': {
       if (!isTypedValue(input) || input.kind !== 'temporal') {
-        return err(
+        return errorResult(
           'VALUE_INVALID',
           `${definition.id} requires a TemporalValue.`
         );
@@ -518,7 +557,10 @@ export function normalizeValueInput(
     }
     case 'flash': {
       if (!isTypedValue(input) || input.kind !== 'flash') {
-        return err('VALUE_INVALID', `${definition.id} requires a FlashValue.`);
+        return errorResult(
+          'VALUE_INVALID',
+          `${definition.id} requires a FlashValue.`
+        );
       }
       if (
         !(input.fired === null || typeof input.fired === 'boolean') ||
@@ -535,7 +577,7 @@ export function normalizeValueInput(
           input.mode === 'off'
         )
       ) {
-        return err('VALUE_INVALID', 'FlashValue has an invalid field.');
+        return errorResult('VALUE_INVALID', 'FlashValue has an invalid field.');
       }
       return ok(cloneTypedValue(input));
     }
@@ -546,7 +588,10 @@ export function normalizeValueInput(
       if (isTypedValue(input) && input.kind === 'boolean') {
         return ok(cloneTypedValue(input));
       }
-      return err('VALUE_INVALID', `${definition.id} requires a boolean.`);
+      return errorResult(
+        'VALUE_INVALID',
+        `${definition.id} requires a boolean.`
+      );
     }
     case 'bytes': {
       if (
@@ -554,7 +599,10 @@ export function normalizeValueInput(
         input.kind !== 'bytes' ||
         !isUint8Array(input.bytes)
       ) {
-        return err('VALUE_INVALID', `${definition.id} requires BytesValue.`);
+        return errorResult(
+          'VALUE_INVALID',
+          `${definition.id} requires BytesValue.`
+        );
       }
       return ok(cloneTypedValue(input));
     }
@@ -654,7 +702,10 @@ export function resolveInspectOptions(options?: {
   }
   const diagnosticsLevel = options?.diagnosticsLevel ?? 'default';
   if (diagnosticsLevel !== 'default' && diagnosticsLevel !== 'all') {
-    return err('INVALID_OPTION', 'diagnosticsLevel must be default or all.');
+    return errorResult(
+      'INVALID_OPTION',
+      'diagnosticsLevel must be default or all.'
+    );
   }
   return ok({limits: limits.value, diagnosticsLevel});
 }
@@ -677,7 +728,10 @@ export function resolvePlanOptions(
   }
   const keep = options?.keepInvalidatedProofs ?? false;
   if (typeof keep !== 'boolean') {
-    return err('INVALID_OPTION', 'keepInvalidatedProofs must be a boolean.');
+    return errorResult(
+      'INVALID_OPTION',
+      'keepInvalidatedProofs must be a boolean.'
+    );
   }
   const resolved: ResolvedPlanOptions = {
     ...inspect.value,
@@ -693,10 +747,13 @@ export function resolvePlanOptions(
       revision = options.revisionPolicy ?? 'final-view';
     }
     if (typeof strip !== 'boolean') {
-      return err('INVALID_OPTION', 'stripInterpretation must be a boolean.');
+      return errorResult(
+        'INVALID_OPTION',
+        'stripInterpretation must be a boolean.'
+      );
     }
     if (revision !== 'final-view' && revision !== 'preserve') {
-      return err(
+      return errorResult(
         'INVALID_OPTION',
         'revisionPolicy must be final-view or preserve.'
       );
@@ -793,7 +850,7 @@ export function recordFromSelection(
 
 export function checkInputForPlan(input: Bytes, limits: Limits): Result<void> {
   if (input.byteLength > limits.maxInputBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `Input is ${input.byteLength} bytes; maxInputBytes is ${limits.maxInputBytes}.`
     );

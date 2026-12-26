@@ -1,16 +1,17 @@
-import {error} from './diagnostics.ts';
 import type {Diagnostic, Result} from './model.ts';
+
+import {error as buildErrorDiagnostic} from './diagnostics.ts';
 
 export function ok<T>(value: T): {ok: true; value: T} {
   return {ok: true, value};
 }
 
-export function err<T = never>(
+export function errorResult<T = never>(
   code: string,
   message: string,
-  details?: Parameters<typeof error>[2]
+  details?: Parameters<typeof buildErrorDiagnostic>[2]
 ): Result<T> {
-  return {ok: false, error: error(code, message, details)};
+  return {ok: false, error: buildErrorDiagnostic(code, message, details)};
 }
 
 export function diagnosticError<T = never>(diagnostic: Diagnostic): Result<T> {

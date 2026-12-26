@@ -14,7 +14,7 @@ import {
   buildSliceJpeg,
 } from '../support/jpeg-slice.ts';
 import {decodeTiffIntegers, parseTiff} from '../../src/codecs/exif-tiff.ts';
-import {err, ok} from '../../src/core/result.ts';
+import {errorResult, ok} from '../../src/core/result.ts';
 import type {EditPlan, Inspection, WriteReport} from '../../src/core/model.ts';
 
 function exifTiff(bytes: Uint8Array): Uint8Array {
@@ -82,7 +82,8 @@ const CLEAN_ADAPTER: FormatAdapter = {
   id: 'jpeg',
   mimeType: 'image/jpeg',
   detect: () => null,
-  inspect: async () => err<Inspection>('UNSUPPORTED_FEATURE', 'not used'),
+  inspect: async () =>
+    errorResult<Inspection>('UNSUPPORTED_FEATURE', 'not used'),
   planClean: async (_input, options) => {
     const draft: PlanDraft = {
       operations: [

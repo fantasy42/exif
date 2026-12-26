@@ -1,9 +1,3 @@
-import {
-  applyPlanWithAdapters,
-  inspectWithAdapters,
-  planCleanWithAdapters,
-  planEditWithAdapters,
-} from './core/api.ts';
 import type {FormatAdapter} from './core/adapter.ts';
 import type {
   ApplyOptions,
@@ -18,11 +12,13 @@ import type {
   WriteResult,
 } from './core/model.ts';
 
-/**
- * Stage 2-pre registers no format adapter. The functions keep the accepted
- * public contract; 2.1 supplies the JPEG adapter and later stages add the
- * remaining formats. No format capability is claimed here.
- */
+import {
+  applyPlanWithAdapters,
+  inspectWithAdapters,
+  planCleanWithAdapters,
+  planEditWithAdapters,
+} from './core/api.ts';
+
 const FORMAT_ADAPTERS: ReadonlyArray<FormatAdapter> = [];
 
 export async function inspect(

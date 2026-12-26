@@ -5,7 +5,7 @@ import {
   createBudget,
   consumeDecodedBytes,
 } from '../core/limits.ts';
-import {err, ok} from '../core/result.ts';
+import {errorResult, ok} from '../core/result.ts';
 import type {Limits, Result} from '../core/model.ts';
 
 export type DecodedCbor =
@@ -64,12 +64,15 @@ function validateCborValue(root: DecodedCbor, limits: Limits): Result<void> {
   while (stack.length > 0) {
     const item = stack.pop()!;
     if (item.depth > limits.maxTreeDepth) {
-      return err('LIMIT_EXCEEDED', 'CBOR tree depth exceeds maxTreeDepth.');
+      return errorResult(
+        'LIMIT_EXCEEDED',
+        'CBOR tree depth exceeds maxTreeDepth.'
+      );
     }
     const value = item.value;
     if (typeof value === 'string') {
       if (value.length > limits.maxStringCodeUnits) {
-        return err(
+        return errorResult(
           'LIMIT_EXCEEDED',
           'A CBOR string exceeds maxStringCodeUnits.'
         );
@@ -82,7 +85,7 @@ function validateCborValue(root: DecodedCbor, limits: Limits): Result<void> {
     } else if (Array.isArray(value)) {
       items += value.length;
       if (items > limits.maxCollectionItems) {
-        return err(
+        return errorResult(
           'LIMIT_EXCEEDED',
           'CBOR collection items exceed maxCollectionItems.'
         );
@@ -93,7 +96,7 @@ function validateCborValue(root: DecodedCbor, limits: Limits): Result<void> {
     } else if (isDecodedMap(value)) {
       items += value.size * 2;
       if (items > limits.maxCollectionItems) {
-        return err(
+        return errorResult(
           'LIMIT_EXCEEDED',
           'CBOR collection items exceed maxCollectionItems.'
         );
@@ -119,7 +122,7 @@ export function decodeCbor(
   limits: Limits = DEFAULT_LIMITS
 ): Result<DecodedCbor> {
   if (bytes.byteLength > limits.maxInputBytes) {
-    return err('LIMIT_EXCEEDED', 'CBOR input exceeds maxInputBytes.');
+    return errorResult('LIMIT_EXCEEDED', 'CBOR input exceeds maxInputBytes.');
   }
   let tokenLimitExceeded = false;
   let tokenCount = 0;
@@ -160,13 +163,13 @@ export function decodeCbor(
       tokenizer: boundedTokenizer,
     });
     if (tokenLimitExceeded) {
-      return err(
+      return errorResult(
         'LIMIT_EXCEEDED',
         'CBOR token count exceeds maxCollectionItems.'
       );
     }
     if (!isDecodedCbor(decoded)) {
-      return err(
+      return errorResult(
         'CBOR_INVALID',
         'CBOR decoded to a value outside the supported data model.'
       );
@@ -178,8 +181,11 @@ export function decodeCbor(
     return ok(decoded);
   } catch {
     return tokenLimitExceeded
-      ? err('LIMIT_EXCEEDED', 'CBOR token count exceeds maxCollectionItems.')
-      : err(
+      ? errorResult(
+          'LIMIT_EXCEEDED',
+          'CBOR token count exceeds maxCollectionItems.'
+        )
+      : errorResult(
           'CBOR_INVALID',
           'CBOR item is malformed or uses an unsupported value.'
         );
@@ -225,7 +231,7 @@ export function jumbfUuidName(uuid: string): string | undefined {
 
 function parseDescription(payload: Uint8Array): Result<JumbfDescription> {
   if (payload.byteLength < 17) {
-    return err(
+    return errorResult(
       'JUMBF_INVALID',
       'JUMBF description box is shorter than UUID and toggles.'
     );
@@ -240,21 +246,21 @@ function parseDescription(payload: Uint8Array): Result<JumbfDescription> {
   if ((toggles & 0x01) !== 0) {
     const terminator = payload.indexOf(0, cursor);
     if (terminator === -1) {
-      return err('JUMBF_INVALID', 'JUMBF label is not NUL-terminated.');
+      return errorResult('JUMBF_INVALID', 'JUMBF label is not NUL-terminated.');
     }
     const labelBytes = payload.subarray(cursor, terminator);
     let decoded: string;
     try {
       decoded = new TextDecoder('utf-8', {fatal: true}).decode(labelBytes);
     } catch {
-      return err('JUMBF_INVALID', 'JUMBF label is not valid UTF-8.');
+      return errorResult('JUMBF_INVALID', 'JUMBF label is not valid UTF-8.');
     }
     label = decoded;
     cursor = terminator + 1;
   }
   if ((toggles & 0x02) !== 0) {
     if (cursor + 4 > payload.byteLength) {
-      return err('JUMBF_INVALID', 'JUMBF id field is truncated.');
+      return errorResult('JUMBF_INVALID', 'JUMBF id field is truncated.');
     }
     id =
       payload[cursor]! * 0x1_00_00_00 +
@@ -265,7 +271,10 @@ function parseDescription(payload: Uint8Array): Result<JumbfDescription> {
   }
   if ((toggles & 0x04) !== 0) {
     if (cursor + 32 > payload.byteLength) {
-      return err('JUMBF_INVALID', 'JUMBF signature field is truncated.');
+      return errorResult(
+        'JUMBF_INVALID',
+        'JUMBF signature field is truncated.'
+      );
     }
     signature = payload.slice(cursor, cursor + 32);
   }
@@ -295,26 +304,32 @@ function parseBoxes(
   state: ParseState
 ): Result<Array<JumbfBox>> {
   if (depth > state.limits.maxTreeDepth) {
-    return err('LIMIT_EXCEEDED', 'JUMBF box depth exceeds maxTreeDepth.');
+    return errorResult(
+      'LIMIT_EXCEEDED',
+      'JUMBF box depth exceeds maxTreeDepth.'
+    );
   }
   const boxes: Array<JumbfBox> = [];
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let cursor = start;
   while (cursor < end) {
     if (cursor + 8 > end) {
-      return err('JUMBF_INVALID', 'JUMBF box header is truncated.');
+      return errorResult('JUMBF_INVALID', 'JUMBF box header is truncated.');
     }
     let length = view.getUint32(cursor, false);
     let headerLength = 8;
     if (length === 1) {
       if (cursor + 16 > end) {
-        return err('JUMBF_INVALID', 'JUMBF 64-bit box length is truncated.');
+        return errorResult(
+          'JUMBF_INVALID',
+          'JUMBF 64-bit box length is truncated.'
+        );
       }
       const high = view.getUint32(cursor + 8, false);
       const low = view.getUint32(cursor + 12, false);
       const bigLength = high * 0x1_00_00_00_00 + low;
       if (!Number.isSafeInteger(bigLength)) {
-        return err(
+        return errorResult(
           'JUMBF_INVALID',
           'JUMBF 64-bit box length exceeds safe integer range.'
         );
@@ -325,7 +340,7 @@ function parseBoxes(
       length = end - cursor;
     }
     if (length < headerLength || cursor + length > end) {
-      return err('JUMBF_INVALID', 'JUMBF box length is out of bounds.');
+      return errorResult('JUMBF_INVALID', 'JUMBF box length is out of bounds.');
     }
     const type = String.fromCharCode(
       bytes[cursor + 4]!,
@@ -334,7 +349,7 @@ function parseBoxes(
       bytes[cursor + 7]!
     );
     if (!/^[\u0020-\u007e]{4}$/.test(type)) {
-      return err(
+      return errorResult(
         'JUMBF_INVALID',
         'JUMBF box type is not four printable ASCII bytes.'
       );
@@ -343,7 +358,7 @@ function parseBoxes(
     const boxEnd = cursor + length;
     state.entries += 1;
     if (state.entries > state.limits.maxContainerEntries) {
-      return err(
+      return errorResult(
         'LIMIT_EXCEEDED',
         'JUMBF box count exceeds maxContainerEntries.'
       );
@@ -388,7 +403,7 @@ export function parseJumbf(
   limits: Limits = DEFAULT_LIMITS
 ): Result<Array<JumbfBox>> {
   if (bytes.byteLength > limits.maxInputBytes) {
-    return err('LIMIT_EXCEEDED', 'JUMBF input exceeds maxInputBytes.');
+    return errorResult('LIMIT_EXCEEDED', 'JUMBF input exceeds maxInputBytes.');
   }
   return parseBoxes(bytes, 0, bytes.byteLength, 0, {limits, entries: 0});
 }
@@ -461,7 +476,7 @@ function mapGet(value: DecodedCbor, key: number): DecodedCbor {
 
 function headerFromCbor(value: DecodedCbor): Result<CoseHeader> {
   if (!isDecodedMap(value)) {
-    return err('COSE_INVALID', 'COSE header is not a CBOR map.');
+    return errorResult('COSE_INVALID', 'COSE header is not a CBOR map.');
   }
   let x5chain: Array<Uint8Array> | undefined;
   const chainValue = mapGet(value, 33);
@@ -500,14 +515,17 @@ function headerFromCbor(value: DecodedCbor): Result<CoseHeader> {
 
 function parseProtectedHeader(bytes: DecodedCbor): Result<CoseHeader> {
   if (!isUint8Array(bytes)) {
-    return err('COSE_INVALID', 'COSE protected header must be a byte string.');
+    return errorResult(
+      'COSE_INVALID',
+      'COSE protected header must be a byte string.'
+    );
   }
   if (bytes.byteLength === 0) {
     return ok({raw: new Map()});
   }
   const decoded = decodeCbor(bytes);
   if (!decoded.ok) {
-    return err(
+    return errorResult(
       'COSE_INVALID',
       `COSE protected header does not decode: ${decoded.error.message}`
     );
@@ -518,7 +536,7 @@ function parseProtectedHeader(bytes: DecodedCbor): Result<CoseHeader> {
 function asBytes(value: DecodedCbor, field: string): Result<Uint8Array> {
   return isUint8Array(value)
     ? ok(value.slice())
-    : err('COSE_INVALID', `COSE ${field} must be a byte string.`);
+    : errorResult('COSE_INVALID', `COSE ${field} must be a byte string.`);
 }
 
 export function parseCoseSign1(
@@ -527,10 +545,13 @@ export function parseCoseSign1(
 ): Result<CoseSign1> {
   const decoded = decodeCbor(bytes, limits);
   if (!decoded.ok) {
-    return err('COSE_INVALID', decoded.error.message);
+    return errorResult('COSE_INVALID', decoded.error.message);
   }
   if (!Array.isArray(decoded.value) || decoded.value.length !== 4) {
-    return err('COSE_INVALID', 'COSE_Sign1 must be a four-element CBOR array.');
+    return errorResult(
+      'COSE_INVALID',
+      'COSE_Sign1 must be a four-element CBOR array.'
+    );
   }
   const protectedHeader = parseProtectedHeader(decoded.value[0]);
   if (!protectedHeader.ok) {
@@ -567,10 +588,13 @@ export function parseCoseSign(
 ): Result<CoseSign> {
   const decoded = decodeCbor(bytes, limits);
   if (!decoded.ok) {
-    return err('COSE_INVALID', decoded.error.message);
+    return errorResult('COSE_INVALID', decoded.error.message);
   }
   if (!Array.isArray(decoded.value) || decoded.value.length !== 4) {
-    return err('COSE_INVALID', 'COSE_Sign must be a four-element CBOR array.');
+    return errorResult(
+      'COSE_INVALID',
+      'COSE_Sign must be a four-element CBOR array.'
+    );
   }
   const protectedHeader = parseProtectedHeader(decoded.value[0]);
   if (!protectedHeader.ok) {
@@ -590,12 +614,15 @@ export function parseCoseSign(
     payload = parsedPayload.value;
   }
   if (!Array.isArray(decoded.value[3])) {
-    return err('COSE_INVALID', 'COSE_Sign signatures must be an array.');
+    return errorResult(
+      'COSE_INVALID',
+      'COSE_Sign signatures must be an array.'
+    );
   }
   const signatures: Array<CoseSignature> = [];
   for (const item of decoded.value[3]) {
     if (!Array.isArray(item) || item.length !== 3) {
-      return err(
+      return errorResult(
         'COSE_INVALID',
         'COSE signature structure must have three elements.'
       );

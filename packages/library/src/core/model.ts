@@ -176,6 +176,8 @@ export type CborValue =
   | Array<CborValue>
   | {[key: string]: CborValue};
 
+export type ProofKind = 'c2pa-store' | 'signature';
+
 export interface Limits {
   maxInputBytes: number;
   maxDecodedMetadataBytes: number;
@@ -330,7 +332,7 @@ export interface ProofClaim {
 
 export interface ProofInfo {
   id: string;
-  kind: 'c2pa-store' | 'signature';
+  kind: ProofKind;
   subject: string;
   scope: string;
   format: string;
@@ -456,7 +458,7 @@ export interface RetainedItem extends ItemRef {
 
 export interface ProofRef {
   id: string;
-  kind: 'c2pa-store' | 'signature';
+  kind: ProofKind;
   subject: string;
   scope: string;
 }

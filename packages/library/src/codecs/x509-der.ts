@@ -1,5 +1,5 @@
 import {DEFAULT_LIMITS} from '../core/limits.ts';
-import {err, ok} from '../core/result.ts';
+import {errorResult, ok} from '../core/result.ts';
 import type {
   CertificateInfo,
   Diagnostic,
@@ -53,7 +53,7 @@ function readIdentifier(
   next: number;
 }> {
   if (start >= end) {
-    return err('DER_INVALID', 'DER identifier is truncated.');
+    return errorResult('DER_INVALID', 'DER identifier is truncated.');
   }
   const first = bytes[start]!;
   const tagClass = TAG_CLASSES[first >>> 6]!;
@@ -65,7 +65,7 @@ function readIdentifier(
     let count = 0;
     while (true) {
       if (cursor >= end || count > 5) {
-        return err(
+        return errorResult(
           'DER_INVALID',
           'DER high-tag-number identifier is malformed.'
         );
@@ -75,7 +75,10 @@ function readIdentifier(
       count += 1;
       tagNumber = tagNumber * 128 + (byte & 0x7f);
       if (!Number.isSafeInteger(tagNumber)) {
-        return err('DER_INVALID', 'DER tag number overflows a safe integer.');
+        return errorResult(
+          'DER_INVALID',
+          'DER tag number overflows a safe integer.'
+        );
       }
       if ((byte & 0x80) === 0) {
         break;
@@ -91,7 +94,7 @@ function readLength(
   end: number
 ): Result<{length: number; next: number}> {
   if (start >= end) {
-    return err('DER_INVALID', 'DER length is truncated.');
+    return errorResult('DER_INVALID', 'DER length is truncated.');
   }
   const first = bytes[start]!;
   if (first < 0x80) {
@@ -99,7 +102,7 @@ function readLength(
   }
   const octets = first & 0x7f;
   if (octets === 0 || octets > 4 || start + 1 + octets > end) {
-    return err(
+    return errorResult(
       'DER_INVALID',
       'DER long-form length is malformed or indefinite.'
     );
@@ -108,11 +111,14 @@ function readLength(
   for (let index = 0; index < octets; index += 1) {
     length = length * 256 + bytes[start + 1 + index]!;
     if (!Number.isSafeInteger(length)) {
-      return err('DER_INVALID', 'DER length overflows a safe integer.');
+      return errorResult('DER_INVALID', 'DER length overflows a safe integer.');
     }
   }
   if (length < 128) {
-    return err('DER_INVALID', 'DER long-form length is not minimally encoded.');
+    return errorResult(
+      'DER_INVALID',
+      'DER long-form length is not minimally encoded.'
+    );
   }
   return ok({length, next: start + 1 + octets});
 }
@@ -130,11 +136,14 @@ function parseDerElement(
   state: DerParseState
 ): Result<DerNode> {
   if (depth > state.limits.maxTreeDepth) {
-    return err('LIMIT_EXCEEDED', 'DER nesting exceeds maxTreeDepth.');
+    return errorResult('LIMIT_EXCEEDED', 'DER nesting exceeds maxTreeDepth.');
   }
   state.count += 1;
   if (state.count > state.limits.maxContainerEntries) {
-    return err('LIMIT_EXCEEDED', 'DER node count exceeds maxContainerEntries.');
+    return errorResult(
+      'LIMIT_EXCEEDED',
+      'DER node count exceeds maxContainerEntries.'
+    );
   }
   const identifier = readIdentifier(bytes, start, end);
   if (!identifier.ok) {
@@ -147,7 +156,10 @@ function parseDerElement(
   const contentStart = length.value.next;
   const contentEnd = contentStart + length.value.length;
   if (contentEnd > end) {
-    return err('DER_INVALID', 'DER element content exceeds its parent bounds.');
+    return errorResult(
+      'DER_INVALID',
+      'DER element content exceeds its parent bounds.'
+    );
   }
   const node: DerNode = {
     tagClass: identifier.value.tagClass,
@@ -178,7 +190,7 @@ function parseDerElement(
       cursor = child.value.end;
     }
     if (cursor !== contentEnd) {
-      return err(
+      return errorResult(
         'DER_INVALID',
         'DER constructed children do not cover the content.'
       );
@@ -192,7 +204,7 @@ export function parseDer(
   limits: Limits = DEFAULT_LIMITS
 ): Result<Array<DerNode>> {
   if (bytes.byteLength > limits.maxInputBytes) {
-    return err('LIMIT_EXCEEDED', 'DER input exceeds maxInputBytes.');
+    return errorResult('LIMIT_EXCEEDED', 'DER input exceeds maxInputBytes.');
   }
   const nodes: Array<DerNode> = [];
   const state: DerParseState = {limits, count: 0};
@@ -214,11 +226,11 @@ export function decodeDerOid(node: DerNode): Result<string> {
     node.tagNumber !== UNIVERSAL_OBJECT_IDENTIFIER ||
     node.constructed
   ) {
-    return err('DER_INVALID', 'DER node is not an OBJECT IDENTIFIER.');
+    return errorResult('DER_INVALID', 'DER node is not an OBJECT IDENTIFIER.');
   }
   const bytes = node.bytes.subarray(node.headerLength);
   if (bytes.byteLength === 0) {
-    return err('DER_INVALID', 'OBJECT IDENTIFIER is empty.');
+    return errorResult('DER_INVALID', 'OBJECT IDENTIFIER is empty.');
   }
   const first = bytes[0]!;
   const firstArc = first < 40 ? 0 : first < 80 ? 1 : 2;
@@ -230,7 +242,7 @@ export function decodeDerOid(node: DerNode): Result<string> {
     const byte = bytes[index]!;
     current = current * 128 + (byte & 0x7f);
     if (!Number.isSafeInteger(current)) {
-      return err(
+      return errorResult(
         'DER_INVALID',
         'OBJECT IDENTIFIER arc overflows a safe integer.'
       );
@@ -243,7 +255,10 @@ export function decodeDerOid(node: DerNode): Result<string> {
     }
   }
   if (inArc) {
-    return err('DER_INVALID', 'OBJECT IDENTIFIER ends in a continued arc.');
+    return errorResult(
+      'DER_INVALID',
+      'OBJECT IDENTIFIER ends in a continued arc.'
+    );
   }
   return ok(arcs.join('.'));
 }
@@ -284,7 +299,7 @@ function decodeOidNode(node: DerNode): Result<string> {
 
 function decodeDirectoryString(node: DerNode): Result<string> {
   if (node.tagClass !== 'universal' || node.constructed) {
-    return err(
+    return errorResult(
       'DER_INVALID',
       'Directory string is not a primitive universal string.'
     );
@@ -304,7 +319,7 @@ function decodeDirectoryString(node: DerNode): Result<string> {
       return decodeUtf16(content, false);
     case 28: {
       if (content.byteLength % 4 !== 0) {
-        return err(
+        return errorResult(
           'DER_INVALID',
           'UniversalString length is not a multiple of four.'
         );
@@ -318,7 +333,7 @@ function decodeDirectoryString(node: DerNode): Result<string> {
       for (let index = 0; index < content.byteLength; index += 4) {
         const codePoint = view.getUint32(index, false);
         if (codePoint > 0x10_ff_ff) {
-          return err(
+          return errorResult(
             'DER_INVALID',
             'UniversalString code point is out of range.'
           );
@@ -328,7 +343,7 @@ function decodeDirectoryString(node: DerNode): Result<string> {
       return ok(text);
     }
     default:
-      return err(
+      return errorResult(
         'DER_INVALID',
         `DER string tag ${node.tagNumber} is not a supported directory string.`
       );
@@ -341,7 +356,7 @@ export function formatDerName(node: DerNode): Result<string> {
     node.tagNumber !== UNIVERSAL_SEQUENCE ||
     !node.constructed
   ) {
-    return err('DER_INVALID', 'X.509 Name is not a SEQUENCE.');
+    return errorResult('DER_INVALID', 'X.509 Name is not a SEQUENCE.');
   }
   const parts: Array<string> = [];
   for (const rdn of node.children) {
@@ -350,7 +365,7 @@ export function formatDerName(node: DerNode): Result<string> {
       rdn.tagNumber !== UNIVERSAL_SET ||
       !rdn.constructed
     ) {
-      return err('DER_INVALID', 'X.509 RDN is not a SET.');
+      return errorResult('DER_INVALID', 'X.509 RDN is not a SET.');
     }
     for (const attribute of rdn.children) {
       if (
@@ -358,7 +373,7 @@ export function formatDerName(node: DerNode): Result<string> {
         attribute.tagNumber !== UNIVERSAL_SEQUENCE ||
         attribute.children.length !== 2
       ) {
-        return err(
+        return errorResult(
           'DER_INVALID',
           'X.509 name attribute is not a two-element SEQUENCE.'
         );
@@ -381,7 +396,7 @@ function parseUtcTime(text: string): Result<TemporalValue> {
   const match =
     /^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?(Z|[+-]\d{4})$/.exec(text);
   if (!match) {
-    return err('DER_TIME_INVALID', 'UTCTime is malformed.');
+    return errorResult('DER_TIME_INVALID', 'UTCTime is malformed.');
   }
   const yearPart = Number(match[1]);
   const year = yearPart >= 50 ? 1900 + yearPart : 2000 + yearPart;
@@ -417,7 +432,7 @@ function parseGeneralizedTime(text: string): Result<TemporalValue> {
       text
     );
   if (!match) {
-    return err('DER_TIME_INVALID', 'GeneralizedTime is malformed.');
+    return errorResult('DER_TIME_INVALID', 'GeneralizedTime is malformed.');
   }
   const fractional = match[7];
   const offsetText = match[8];
@@ -457,7 +472,7 @@ function parseDerTime(node: DerNode): Result<TemporalValue> {
     node.constructed ||
     (node.tagNumber !== 23 && node.tagNumber !== 24)
   ) {
-    return err(
+    return errorResult(
       'DER_TIME_INVALID',
       'X.509 Time is neither UTCTime nor GeneralizedTime.'
     );
@@ -477,7 +492,7 @@ function parseAlgorithm(node: DerNode): Result<string> {
     node.tagNumber !== UNIVERSAL_SEQUENCE ||
     node.children.length < 1
   ) {
-    return err('DER_INVALID', 'AlgorithmIdentifier is not a SEQUENCE.');
+    return errorResult('DER_INVALID', 'AlgorithmIdentifier is not a SEQUENCE.');
   }
   const oid = decodeOidNode(node.children[0]!);
   return oid.ok ? ok(derOidName(oid.value)) : oid;
@@ -490,7 +505,7 @@ function parseSan(node: DerNode): Result<Array<string>> {
     node.tagNumber !== UNIVERSAL_SEQUENCE ||
     !node.constructed
   ) {
-    return err('DER_INVALID', 'SubjectAltName is not a SEQUENCE.');
+    return errorResult('DER_INVALID', 'SubjectAltName is not a SEQUENCE.');
   }
   for (const name of node.children) {
     if (name.tagClass !== 'context') {
@@ -555,20 +570,29 @@ function parseExtensions(
     explicit.tagNumber !== 3 ||
     explicit.children.length !== 1
   ) {
-    return err('DER_INVALID', 'Certificate extensions wrapper is malformed.');
+    return errorResult(
+      'DER_INVALID',
+      'Certificate extensions wrapper is malformed.'
+    );
   }
   const sequence = explicit.children[0]!;
   if (
     sequence.tagNumber !== UNIVERSAL_SEQUENCE ||
     sequence.tagClass !== 'universal'
   ) {
-    return err('DER_INVALID', 'Certificate extensions are not a SEQUENCE.');
+    return errorResult(
+      'DER_INVALID',
+      'Certificate extensions are not a SEQUENCE.'
+    );
   }
   const extensions: Array<{oid: string; critical: boolean; value: DerNode}> =
     [];
   for (const extension of sequence.children) {
     if (extension.children.length < 2) {
-      return err('DER_INVALID', 'An X.509 extension has too few fields.');
+      return errorResult(
+        'DER_INVALID',
+        'An X.509 extension has too few fields.'
+      );
     }
     const oidNode = extension.children[0]!;
     const oid = decodeOidNode(oidNode);
@@ -586,14 +610,14 @@ function parseExtensions(
     }
     const valueNode = extension.children[cursor];
     if (!valueNode || valueNode.tagNumber !== UNIVERSAL_OCTET_STRING) {
-      return err(
+      return errorResult(
         'DER_INVALID',
         'X.509 extension value is not an OCTET STRING.'
       );
     }
     const inner = parseDer(valueNode.bytes.subarray(valueNode.headerLength));
     if (!inner.ok || inner.value.length !== 1) {
-      return err(
+      return errorResult(
         'DER_INVALID',
         'X.509 extension OCTET STRING does not contain one DER value.'
       );
@@ -609,7 +633,7 @@ function integerHex(node: DerNode): Result<string> {
     node.tagNumber !== UNIVERSAL_INTEGER ||
     node.constructed
   ) {
-    return err('DER_INVALID', 'DER node is not an INTEGER.');
+    return errorResult('DER_INVALID', 'DER node is not an INTEGER.');
   }
   const bytes = node.bytes.subarray(node.headerLength);
   let start = 0;
@@ -642,7 +666,7 @@ export function parseX509Certificate(
     parsed.value[0]!.tagNumber !== UNIVERSAL_SEQUENCE ||
     parsed.value[0]!.children.length < 3
   ) {
-    return err(
+    return errorResult(
       'CERTIFICATE_INVALID',
       'X.509 Certificate is not a three-part SEQUENCE.'
     );
@@ -650,7 +674,10 @@ export function parseX509Certificate(
   const certificate = parsed.value[0]!;
   const tbs = certificate.children[0]!;
   if (tbs.tagNumber !== UNIVERSAL_SEQUENCE || tbs.tagClass !== 'universal') {
-    return err('CERTIFICATE_INVALID', 'TBSCertificate is not a SEQUENCE.');
+    return errorResult(
+      'CERTIFICATE_INVALID',
+      'TBSCertificate is not a SEQUENCE.'
+    );
   }
   const fields = tbs.children;
   let cursor = 0;

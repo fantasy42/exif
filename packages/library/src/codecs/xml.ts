@@ -1,6 +1,6 @@
 import {warning} from '../core/diagnostics.ts';
 import {DEFAULT_LIMITS} from '../core/limits.ts';
-import {err, ok} from '../core/result.ts';
+import {errorResult, ok} from '../core/result.ts';
 import type {Diagnostic, Limits, Result} from '../core/model.ts';
 import {
   decodeUtf16,
@@ -115,7 +115,7 @@ function decodeXmlEntities(raw: string): Result<string> {
     }
     const semicolon = raw.indexOf(';', index + 1);
     if (semicolon === -1) {
-      return err(
+      return errorResult(
         'XML_INVALID',
         'An entity reference is missing its semicolon.'
       );
@@ -123,14 +123,14 @@ function decodeXmlEntities(raw: string): Result<string> {
     const entity = raw.slice(index + 1, semicolon);
     if (entity.startsWith('#x') || entity.startsWith('#X')) {
       if (!/^[0-9a-fA-F]+$/.test(entity.slice(2))) {
-        return err(
+        return errorResult(
           'XML_INVALID',
           'A numeric character reference is malformed.'
         );
       }
       const codePoint = Number.parseInt(entity.slice(2), 16);
       if (!validXmlCodePoint(codePoint)) {
-        return err(
+        return errorResult(
           'XML_INVALID',
           'A character reference is not a valid XML code point.'
         );
@@ -138,14 +138,14 @@ function decodeXmlEntities(raw: string): Result<string> {
       result += String.fromCodePoint(codePoint);
     } else if (entity.startsWith('#')) {
       if (!/^[0-9]+$/.test(entity.slice(1))) {
-        return err(
+        return errorResult(
           'XML_INVALID',
           'A numeric character reference is malformed.'
         );
       }
       const codePoint = Number.parseInt(entity.slice(1), 10);
       if (!validXmlCodePoint(codePoint)) {
-        return err(
+        return errorResult(
           'XML_INVALID',
           'A character reference is not a valid XML code point.'
         );
@@ -154,7 +154,7 @@ function decodeXmlEntities(raw: string): Result<string> {
     } else {
       const replacement = PREDEFINED_ENTITIES[entity];
       if (replacement === undefined) {
-        return err(
+        return errorResult(
           'XML_ENTITY_UNKNOWN',
           `Entity "&${entity};" is not predefined; DTD entities are forbidden.`
         );
@@ -282,7 +282,7 @@ function checkDeclaredEncoding(
     ((normalizedDeclared === 'utf16' || normalizedDeclared === 'utf16be') &&
       detected.name === 'utf16be');
   if (!compatible) {
-    return err(
+    return errorResult(
       'XML_ENCODING_INVALID',
       `XML declaration encoding "${declared}" contradicts the byte encoding ${detected.name}.`
     );
@@ -311,7 +311,10 @@ function resolveQName(
 ): Result<{prefix?: string; localName: string; namespaceUri: string}> {
   const colon = qname.indexOf(':');
   if (colon === 0 || colon === qname.length - 1) {
-    return err('XML_INVALID', `Qualified name "${qname}" is malformed.`);
+    return errorResult(
+      'XML_INVALID',
+      `Qualified name "${qname}" is malformed.`
+    );
   }
   if (colon === -1) {
     return ok({
@@ -320,7 +323,7 @@ function resolveQName(
     });
   }
   if (qname.indexOf(':', colon + 1) !== -1) {
-    return err(
+    return errorResult(
       'XML_INVALID',
       `Qualified name "${qname}" has more than one colon.`
     );
@@ -334,7 +337,7 @@ function resolveQName(
         ? XMLNS_NAMESPACE
         : scope.get(prefix);
   if (namespaceUri === undefined) {
-    return err(
+    return errorResult(
       'XML_NAMESPACE_UNDECLARED',
       `Namespace prefix "${prefix}" is not declared.`
     );
@@ -369,7 +372,7 @@ export function parseXml(
   limits: Limits = DEFAULT_LIMITS
 ): Result<XmlDocument> {
   if (bytes.byteLength > limits.maxInputBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `XML input is ${bytes.byteLength} bytes; maxInputBytes is ${limits.maxInputBytes}.`
     );
@@ -384,7 +387,7 @@ export function parseXml(
   }
   const text = decoded.value;
   if (text.length > limits.maxStringCodeUnits) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `XML text exceeds maxStringCodeUnits (${limits.maxStringCodeUnits}).`
     );
@@ -434,7 +437,7 @@ export function parseXml(
         const next = text.indexOf('<', index);
         const end = next === -1 ? text.length : next;
         if (stack.length === 0 && /[^\t\n\r ]/u.test(text.slice(index, end))) {
-          return err(
+          return errorResult(
             'XML_INVALID',
             'Character data appears outside the root element.'
           );
@@ -450,18 +453,21 @@ export function parseXml(
       if (text.startsWith('<!--', index)) {
         const end = text.indexOf('-->', index + 4);
         if (end === -1) {
-          return err('XML_INVALID', 'An XML comment is unterminated.');
+          return errorResult('XML_INVALID', 'An XML comment is unterminated.');
         }
         index = end + 3;
         continue;
       }
       if (text.startsWith('<![CDATA[', index)) {
         if (!current) {
-          return err('XML_INVALID', 'CDATA appears outside the root element.');
+          return errorResult(
+            'XML_INVALID',
+            'CDATA appears outside the root element.'
+          );
         }
         const end = text.indexOf(']]>', index + 9);
         if (end === -1) {
-          return err('XML_INVALID', 'A CDATA section is unterminated.');
+          return errorResult('XML_INVALID', 'A CDATA section is unterminated.');
         }
         current.element.textSegments.push({
           kind: 'cdata',
@@ -474,7 +480,7 @@ export function parseXml(
       if (text.startsWith('<?', index)) {
         const end = text.indexOf('?>', index + 2);
         if (end === -1) {
-          return err(
+          return errorResult(
             'XML_INVALID',
             'A processing instruction is unterminated.'
           );
@@ -483,7 +489,7 @@ export function parseXml(
         continue;
       }
       if (text.startsWith('<!', index)) {
-        return err(
+        return errorResult(
           'XML_DTD_FORBIDDEN',
           'DTD, entity declarations, and other markup declarations are forbidden.'
         );
@@ -491,15 +497,15 @@ export function parseXml(
       if (text.startsWith('</', index)) {
         const name = readName(text, index + 2);
         if (!name) {
-          return err('XML_INVALID', 'An end tag has no valid name.');
+          return errorResult('XML_INVALID', 'An end tag has no valid name.');
         }
         const cursor = skipWhitespace(text, name.end);
         if (text[cursor] !== '>') {
-          return err('XML_INVALID', 'An end tag must end with ">".');
+          return errorResult('XML_INVALID', 'An end tag must end with ">".');
         }
         const open = stack.pop();
         if (!open || open.element.qname !== name.name) {
-          return err(
+          return errorResult(
             'XML_INVALID',
             `End tag </${name.name}> does not match the open element.`
           );
@@ -514,7 +520,7 @@ export function parseXml(
       const start = index;
       const name = readName(text, index + 1);
       if (!name) {
-        return err('XML_INVALID', 'A start tag has no valid name.');
+        return errorResult('XML_INVALID', 'A start tag has no valid name.');
       }
       let cursor = name.end;
       const rawAttributes: Array<{
@@ -539,7 +545,7 @@ export function parseXml(
         }
         const attrName = readName(text, cursor);
         if (!attrName) {
-          return err(
+          return errorResult(
             'XML_INVALID',
             `Malformed attribute in start tag <${name.name}>.`
           );
@@ -547,12 +553,15 @@ export function parseXml(
         const attrStart = cursor;
         cursor = skipWhitespace(text, attrName.end);
         if (text[cursor] !== '=') {
-          return err('XML_INVALID', `Attribute ${attrName.name} has no "=".`);
+          return errorResult(
+            'XML_INVALID',
+            `Attribute ${attrName.name} has no "=".`
+          );
         }
         cursor = skipWhitespace(text, cursor + 1);
         const quote = text[cursor];
         if (quote !== '"' && quote !== "'") {
-          return err(
+          return errorResult(
             'XML_INVALID',
             `Attribute ${attrName.name} is missing quotes.`
           );
@@ -560,13 +569,13 @@ export function parseXml(
         const valueStart = cursor + 1;
         const valueEnd = text.indexOf(quote, valueStart);
         if (valueEnd === -1) {
-          return err(
+          return errorResult(
             'XML_INVALID',
             `Attribute ${attrName.name} is unterminated.`
           );
         }
         if (text.slice(valueStart, valueEnd).includes('<')) {
-          return err(
+          return errorResult(
             'XML_INVALID',
             'An attribute value contains an unescaped "<".'
           );
@@ -601,7 +610,10 @@ export function parseXml(
         } else if (raw.qname.startsWith('xmlns:')) {
           const prefix = raw.qname.slice(6);
           if (prefix.length === 0) {
-            return err('XML_INVALID', 'The xmlns prefix declaration is empty.');
+            return errorResult(
+              'XML_INVALID',
+              'The xmlns prefix declaration is empty.'
+            );
           }
           const value = decodeXmlAttribute(
             text.slice(raw.valueStart, raw.valueEnd)
@@ -618,7 +630,7 @@ export function parseXml(
       }
       if (stack.length === 0) {
         if (document.seenElement) {
-          return err(
+          return errorResult(
             'XML_INVALID',
             'An XML document must have exactly one root element.'
           );
@@ -626,7 +638,7 @@ export function parseXml(
         document.seenElement = true;
       }
       if (stack.length + 1 > limits.maxXmlDepth) {
-        return err(
+        return errorResult(
           'LIMIT_EXCEEDED',
           `XML depth exceeds maxXmlDepth (${limits.maxXmlDepth}).`
         );
@@ -660,7 +672,10 @@ export function parseXml(
         }
         const duplicateKey = `${attributeName.value.namespaceUri}\u0000${attributeName.value.localName}`;
         if (seenAttributeNames.has(duplicateKey)) {
-          return err('XML_INVALID', `Duplicate attribute ${raw.qname}.`);
+          return errorResult(
+            'XML_INVALID',
+            `Duplicate attribute ${raw.qname}.`
+          );
         }
         seenAttributeNames.add(duplicateKey);
         element.attributes.push({
@@ -682,7 +697,7 @@ export function parseXml(
       }
       elements.push(element);
       if (elements.length > limits.maxCollectionItems) {
-        return err(
+        return errorResult(
           'LIMIT_EXCEEDED',
           'XML element count exceeds maxCollectionItems.'
         );
@@ -696,15 +711,15 @@ export function parseXml(
       index = cursor;
     }
   } catch {
-    return err('XML_INVALID', 'XML parsing failed.');
+    return errorResult('XML_INVALID', 'XML parsing failed.');
   }
 
   if (stack.length > 0) {
     const open = stack.at(-1)!.element;
-    return err('XML_INVALID', `Element <${open.qname}> is not closed.`);
+    return errorResult('XML_INVALID', `Element <${open.qname}> is not closed.`);
   }
   if (!document.root) {
-    return err('XML_INVALID', 'The XML document has no root element.');
+    return errorResult('XML_INVALID', 'The XML document has no root element.');
   }
   return ok({
     source: bytes,
@@ -812,7 +827,7 @@ export function replaceXmlStringRange(
     end < start ||
     end > document.text.length
   ) {
-    return err(
+    return errorResult(
       'XML_RANGE_INVALID',
       'String range is outside the decoded XML text.'
     );

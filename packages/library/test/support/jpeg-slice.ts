@@ -28,7 +28,7 @@ import {
   selectOccurrences,
   typedValuesEqual,
 } from '../../src/core/planning.ts';
-import {err, ok} from '../../src/core/result.ts';
+import {errorResult, ok} from '../../src/core/result.ts';
 import {makeOccurrenceId} from '../../src/core/ids.ts';
 import {sha256Hex} from '../../src/core/sha256.ts';
 import {
@@ -61,7 +61,7 @@ interface JpegStructure {
 
 function parseJpegStructure(bytes: Uint8Array): Result<JpegStructure> {
   if (bytes.byteLength < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
-    return err('JPEG_SLICE_INVALID', 'JPEG does not start with SOI.');
+    return errorResult('JPEG_SLICE_INVALID', 'JPEG does not start with SOI.');
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const segments: Array<JpegSegment> = [];
@@ -70,14 +70,17 @@ function parseJpegStructure(bytes: Uint8Array): Result<JpegStructure> {
   let hasEoi = false;
   while (cursor < bytes.byteLength) {
     if (bytes[cursor] !== 0xff) {
-      return err('JPEG_SLICE_INVALID', 'Expected a JPEG marker introducer.');
+      return errorResult(
+        'JPEG_SLICE_INVALID',
+        'Expected a JPEG marker introducer.'
+      );
     }
     const markerStart = cursor;
     while (cursor < bytes.byteLength && bytes[cursor] === 0xff) {
       cursor += 1;
     }
     if (cursor >= bytes.byteLength) {
-      return err('JPEG_SLICE_INVALID', 'JPEG marker is truncated.');
+      return errorResult('JPEG_SLICE_INVALID', 'JPEG marker is truncated.');
     }
     const marker = bytes[cursor]!;
     cursor += 1;
@@ -103,17 +106,23 @@ function parseJpegStructure(bytes: Uint8Array): Result<JpegStructure> {
       continue;
     }
     if (marker === 0x00 || marker === 0xd8) {
-      return err(
+      return errorResult(
         'JPEG_SLICE_INVALID',
         'Unexpected JPEG marker in marker stream.'
       );
     }
     if (cursor + 2 > bytes.byteLength) {
-      return err('JPEG_SLICE_INVALID', 'JPEG segment length is truncated.');
+      return errorResult(
+        'JPEG_SLICE_INVALID',
+        'JPEG segment length is truncated.'
+      );
     }
     const length = view.getUint16(cursor, false);
     if (length < 2 || cursor + length > bytes.byteLength) {
-      return err('JPEG_SLICE_INVALID', 'JPEG segment length is out of bounds.');
+      return errorResult(
+        'JPEG_SLICE_INVALID',
+        'JPEG segment length is out of bounds.'
+      );
     }
     const payloadStart = cursor + 2;
     const payloadEnd = cursor + length;
@@ -137,7 +146,7 @@ function parseJpegStructure(bytes: Uint8Array): Result<JpegStructure> {
           next += 1;
         }
         if (next >= bytes.byteLength) {
-          return err('JPEG_SLICE_INVALID', 'JPEG scan is truncated.');
+          return errorResult('JPEG_SLICE_INVALID', 'JPEG scan is truncated.');
         }
         const nextMarker = bytes[next]!;
         if (nextMarker === 0x00 || (nextMarker >= 0xd0 && nextMarker <= 0xd7)) {
@@ -150,7 +159,7 @@ function parseJpegStructure(bytes: Uint8Array): Result<JpegStructure> {
     }
   }
   if (!hasEoi) {
-    return err('JPEG_SLICE_INVALID', 'JPEG has no EOI marker.');
+    return errorResult('JPEG_SLICE_INVALID', 'JPEG has no EOI marker.');
   }
   return ok({segments, scanRanges, hasEoi});
 }
@@ -179,7 +188,7 @@ function findExif(
     isExifPayload(bytes, segment)
   );
   if (candidates.length > 1) {
-    return err(
+    return errorResult(
       'JPEG_SLICE_MULTIPLE_EXIF',
       'The disposable slice supports one EXIF APP1 segment only.'
     );
@@ -194,7 +203,7 @@ function findExif(
   );
   const graph = parseTiff(tiffBytes);
   if (!graph.ok) {
-    return err(
+    return errorResult(
       'JPEG_SLICE_EXIF_INVALID',
       `JPEG EXIF TIFF graph is invalid: ${graph.error.message}`
     );
@@ -321,7 +330,7 @@ async function inspectSlice(
   }
   const definition = getFieldDefinition('camera.make');
   if (!definition) {
-    return err(
+    return errorResult(
       'JPEG_SLICE_INVALID',
       'camera.make registry definition is missing.'
     );
@@ -405,12 +414,12 @@ async function planEditSlice(
 ): Promise<Result<PlanDraft>> {
   const inspected = await inspectSlice(input);
   if (!inspected.ok) {
-    return err(inspected.error.code, inspected.error.message);
+    return errorResult(inspected.error.code, inspected.error.message);
   }
   const draft = emptyDraft();
   const definition = getFieldDefinition('camera.make');
   if (!definition) {
-    return err(
+    return errorResult(
       'JPEG_SLICE_INVALID',
       'camera.make registry definition is missing.'
     );
@@ -624,7 +633,7 @@ async function planEditSlice(
 function app1Segment(tiff: Uint8Array): Result<Uint8Array> {
   const payloadLength = EXIF_HEADER.length + tiff.byteLength;
   if (payloadLength > MAX_APP1_PAYLOAD) {
-    return err(
+    return errorResult(
       'METADATA_TOO_LARGE',
       `EXIF APP1 payload is ${payloadLength} bytes; the JPEG limit is ${MAX_APP1_PAYLOAD}.`
     );
@@ -718,7 +727,7 @@ async function applySlice(
   let output: Uint8Array = input.slice();
   if (changedSet?.value) {
     if (changedSet.value.kind !== 'text') {
-      return err('VALUE_INVALID', 'Slice camera.make must be text.');
+      return errorResult('VALUE_INVALID', 'Slice camera.make must be text.');
     }
     const valueBytes = encodeTiffAscii(changedSet.value.text);
     if (!valueBytes.ok) {
@@ -743,7 +752,10 @@ async function applySlice(
                   candidate.role === 'ifd0' && candidate.chainIndex === 0
               );
               if (!ifd0) {
-                return err('JPEG_SLICE_EXIF_INVALID', 'EXIF has no IFD0.');
+                return errorResult(
+                  'JPEG_SLICE_EXIF_INVALID',
+                  'EXIF has no IFD0.'
+                );
               }
               return editTiffEntries(exif.value.graph, [
                 {
@@ -784,16 +796,25 @@ async function applySlice(
       }
       output = insertAfterHeader(input, structure.value, segment.value);
     } else {
-      return err('PLAN_STALE', 'Slice set plan is missing its EXIF home.');
+      return errorResult(
+        'PLAN_STALE',
+        'Slice set plan is missing its EXIF home.'
+      );
     }
   }
   if (changedDelete) {
     if (!exif.value) {
-      return err('PLAN_STALE', 'Slice delete plan has no EXIF segment.');
+      return errorResult(
+        'PLAN_STALE',
+        'Slice delete plan has no EXIF segment.'
+      );
     }
     const entry = findMakeEntry(exif.value.graph);
     if (!entry) {
-      return err('PLAN_STALE', 'Slice delete plan has no camera.make tag.');
+      return errorResult(
+        'PLAN_STALE',
+        'Slice delete plan has no camera.make tag.'
+      );
     }
     const edited = editTiffEntries(exif.value.graph, [
       {ifdOffset: entry.directoryOffset, tag: entry.tag, valueBytes: null},
@@ -892,7 +913,7 @@ async function verifySliceWrite(
   const before = parseJpegStructure(input);
   const after = parseJpegStructure(output);
   if (!before.ok || !after.ok) {
-    return err(
+    return errorResult(
       'OUTPUT_INVALID',
       'Slice output does not re-parse as a JPEG marker stream.'
     );
@@ -900,7 +921,7 @@ async function verifySliceWrite(
   const beforeSegments = protectedPayloads(input, before.value);
   const afterSegments = protectedPayloads(output, after.value);
   if (beforeSegments.length !== afterSegments.length) {
-    return err(
+    return errorResult(
       'OUTPUT_INVALID',
       'An unrelated JPEG segment was added or removed.'
     );
@@ -915,11 +936,14 @@ async function verifySliceWrite(
         (byte, byteIndex) => byte === right.payload[byteIndex]
       )
     ) {
-      return err('OUTPUT_INVALID', 'A JPEG segment outside EXIF changed.');
+      return errorResult(
+        'OUTPUT_INVALID',
+        'A JPEG segment outside EXIF changed.'
+      );
     }
   }
   if (before.value.scanRanges.length !== after.value.scanRanges.length) {
-    return err('OUTPUT_INVALID', 'The scan count changed.');
+    return errorResult('OUTPUT_INVALID', 'The scan count changed.');
   }
   for (let index = 0; index < before.value.scanRanges.length; index += 1) {
     const left = before.value.scanRanges[index]!;
@@ -930,12 +954,15 @@ async function verifySliceWrite(
         .subarray(left.start, left.end)
         .every((byte, byteIndex) => byte === output[right.start + byteIndex])
     ) {
-      return err('OUTPUT_INVALID', 'JPEG entropy-coded scan bytes changed.');
+      return errorResult(
+        'OUTPUT_INVALID',
+        'JPEG entropy-coded scan bytes changed.'
+      );
     }
   }
   const inspected = await inspectSlice(output);
   if (!inspected.ok) {
-    return err('OUTPUT_INVALID', inspected.error.message);
+    return errorResult('OUTPUT_INVALID', inspected.error.message);
   }
   const fields = inspected.value.subjects[0]?.fields ?? [];
   const view = fields.find((field) => field.field === 'camera.make');
@@ -943,13 +970,13 @@ async function verifySliceWrite(
     if (operation.op === 'set' && operation.outcome !== 'excluded') {
       const occurrence = view?.occurrences[0];
       if (!occurrence || occurrence.value === null) {
-        return err(
+        return errorResult(
           'OUTPUT_INVALID',
           'Expected camera.make is absent after the write.'
         );
       }
       if (!typedValuesEqual(occurrence.value, operation.value)) {
-        return err(
+        return errorResult(
           'OUTPUT_INVALID',
           'Written camera.make value does not re-inspect.'
         );
@@ -957,7 +984,10 @@ async function verifySliceWrite(
     }
     if (operation.op === 'delete' && operation.outcome === 'remove') {
       if (view && view.occurrences.length > 0) {
-        return err('OUTPUT_INVALID', 'Deleted camera.make is still present.');
+        return errorResult(
+          'OUTPUT_INVALID',
+          'Deleted camera.make is still present.'
+        );
       }
     }
   }

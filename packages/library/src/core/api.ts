@@ -7,7 +7,7 @@ import {
   resolveInspectOptions,
   resolvePlanOptions,
 } from './planning.ts';
-import {err, ok} from './result.ts';
+import {errorResult, ok} from './result.ts';
 import {sha256Hex} from './sha256.ts';
 import {LIBRARY_VERSION} from '../version.ts';
 import type {
@@ -34,7 +34,7 @@ export async function inspectWithAdapter(
     return resolved;
   }
   if (input.byteLength > resolved.value.limits.maxInputBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `Input is ${input.byteLength} bytes; maxInputBytes is ${resolved.value.limits.maxInputBytes}.`
     );
@@ -61,7 +61,7 @@ export async function inspectWithAdapters(
 ): Promise<Result<Inspection>> {
   const adapter = detectAdapter(input, adapters);
   if (adapter === null) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'No registered adapter recognises this input format.'
     );
@@ -88,7 +88,7 @@ export async function planEditWithAdapter(
     return normalized;
   }
   if (!adapter.planEdit) {
-    return err(
+    return errorResult(
       'OPERATION_UNSUPPORTED',
       `Adapter ${adapter.id} does not implement field edits.`
     );
@@ -124,7 +124,7 @@ export async function planEditWithAdapters(
 ): Promise<Result<EditPlan>> {
   const adapter = detectAdapter(input, adapters);
   if (adapter === null) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'No registered adapter recognises this input format.'
     );
@@ -146,7 +146,7 @@ export async function planCleanWithAdapter(
     return inputCheck;
   }
   if (!adapter.planClean) {
-    return err(
+    return errorResult(
       'OPERATION_UNSUPPORTED',
       `Adapter ${adapter.id} does not implement full clean.`
     );
@@ -176,7 +176,7 @@ export async function planCleanWithAdapters(
 ): Promise<Result<EditPlan>> {
   const adapter = detectAdapter(input, adapters);
   if (adapter === null) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'No registered adapter recognises this input format.'
     );
@@ -213,13 +213,13 @@ export async function applyPlanWithAdapter(
     plan.libraryVersion !== LIBRARY_VERSION ||
     (plan.kind !== 'edit' && plan.kind !== 'clean')
   ) {
-    return err(
+    return errorResult(
       'PLAN_STALE',
       'The plan was produced by a different library version, format or plan version.'
     );
   }
   if (sha256Hex(input) !== plan.inputDigest) {
-    return err(
+    return errorResult(
       'PLAN_STALE',
       'The input bytes do not match the bytes this plan was made from.'
     );
@@ -229,7 +229,7 @@ export async function applyPlanWithAdapter(
       ? resolvePlanOptions('edit', plan.options)
       : resolvePlanOptions('clean', plan.options);
   if (!resolved.ok) {
-    return err(
+    return errorResult(
       'PLAN_STALE',
       `The plan options are no longer valid: ${resolved.error.message}`
     );
@@ -237,7 +237,7 @@ export async function applyPlanWithAdapter(
   const fresh =
     plan.kind === 'edit'
       ? plan.request === null
-        ? err<EditPlan>(
+        ? errorResult<EditPlan>(
             'PLAN_STALE',
             'An edit plan must retain its normalized request.'
           )
@@ -249,24 +249,27 @@ export async function applyPlanWithAdapter(
           )
       : plan.request === null
         ? await planCleanWithAdapter(input, resolved.value, adapter)
-        : err<EditPlan>(
+        : errorResult<EditPlan>(
             'PLAN_STALE',
             'A clean plan must not contain a request.'
           );
   if (!fresh.ok) {
-    return err(
+    return errorResult(
       'PLAN_STALE',
       `The plan no longer reproduces from this input: ${fresh.error.message}`
     );
   }
   if (canonicalJson(fresh.value) !== canonicalJson(plan)) {
-    return err(
+    return errorResult(
       'PLAN_STALE',
       'The supplied plan differs from a fresh planning run for this input.'
     );
   }
   if (!fresh.value.applicable) {
-    return err('PLAN_BLOCKED', 'The plan has blockers and cannot be applied.');
+    return errorResult(
+      'PLAN_BLOCKED',
+      'The plan has blockers and cannot be applied.'
+    );
   }
 
   const required = new Set(
@@ -277,7 +280,7 @@ export async function applyPlanWithAdapter(
   const acknowledged = new Set(options?.acknowledged ?? []);
   const missing = [...required].filter((code) => !acknowledged.has(code));
   if (missing.length > 0) {
-    return err(
+    return errorResult(
       'ACKNOWLEDGEMENT_REQUIRED',
       `Missing acknowledgement for: ${missing.sort().join(', ')}.`,
       {path: `missing:${missing.sort().join(',')}`}
@@ -295,26 +298,29 @@ export async function applyPlanWithAdapter(
   }
   const {output, report} = applied.value;
   if (!isUint8Array(output)) {
-    return err('OUTPUT_INVALID', 'The adapter did not return a Uint8Array.');
+    return errorResult(
+      'OUTPUT_INVALID',
+      'The adapter did not return a Uint8Array.'
+    );
   }
   if (output === input || output.buffer === input.buffer) {
-    return err(
+    return errorResult(
       'OUTPUT_INVALID',
       'A successful write must return a newly allocated output buffer.'
     );
   }
   if (sha256Hex(input) !== beforeDigest) {
-    return err('OUTPUT_INVALID', 'The write mutated the input bytes.');
+    return errorResult('OUTPUT_INVALID', 'The write mutated the input bytes.');
   }
   if (output.byteLength > fresh.value.options.limits.maxOutputBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `Output is ${output.byteLength} bytes; maxOutputBytes is ${fresh.value.options.limits.maxOutputBytes}.`
     );
   }
   const growth = Math.max(0, output.byteLength - input.byteLength);
   if (growth > fresh.value.options.limits.maxAddedMetadataBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `Output grew by ${growth} bytes; maxAddedMetadataBytes is ${fresh.value.options.limits.maxAddedMetadataBytes}.`
     );
@@ -327,7 +333,7 @@ export async function applyPlanWithAdapter(
       contextFromPlan(fresh.value)
     );
     if (!verification.ok) {
-      return err(
+      return errorResult(
         'OUTPUT_INVALID',
         `Post-write verification failed: ${verification.error.message}`
       );
@@ -347,7 +353,7 @@ export async function applyPlanWithAdapters(
   }
   const adapter = adapters.find((candidate) => candidate.id === plan.format);
   if (!adapter) {
-    return err(
+    return errorResult(
       'PLAN_STALE',
       `No registered adapter can apply a plan for format ${String(plan.format)}.`
     );

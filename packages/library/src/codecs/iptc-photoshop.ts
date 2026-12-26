@@ -1,5 +1,5 @@
 import {DEFAULT_LIMITS} from '../core/limits.ts';
-import {err, ok} from '../core/result.ts';
+import {errorResult, ok} from '../core/result.ts';
 import type {Limits, Result, TextValue} from '../core/model.ts';
 import {decodeAscii, decodeUtf8, encodeUtf8} from '../core/values.ts';
 
@@ -24,7 +24,7 @@ export function parsePhotoshopIrb(
   limits: Limits = DEFAULT_LIMITS
 ): Result<Array<PhotoshopResource>> {
   if (bytes.byteLength > limits.maxInputBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `Photoshop IRB input is ${bytes.byteLength} bytes; maxInputBytes is ${limits.maxInputBytes}.`
     );
@@ -35,7 +35,7 @@ export function parsePhotoshopIrb(
   while (cursor < bytes.byteLength) {
     const offset = cursor;
     if (cursor + 7 > bytes.byteLength) {
-      return err(
+      return errorResult(
         'PHOTOSHOP_IRB_INVALID',
         'Photoshop IRB resource header is truncated.'
       );
@@ -46,7 +46,7 @@ export function parsePhotoshopIrb(
       bytes[cursor + 2] !== 0x49 ||
       bytes[cursor + 3] !== 0x4d
     ) {
-      return err(
+      return errorResult(
         'PHOTOSHOP_IRB_INVALID',
         'Photoshop IRB resource signature is not 8BIM.'
       );
@@ -56,7 +56,7 @@ export function parsePhotoshopIrb(
     const nameLength = bytes[cursor]!;
     cursor += 1;
     if (cursor + nameLength > bytes.byteLength) {
-      return err(
+      return errorResult(
         'PHOTOSHOP_IRB_INVALID',
         'Photoshop IRB resource name is truncated.'
       );
@@ -69,7 +69,7 @@ export function parsePhotoshopIrb(
     cursor += nameLength;
     cursor = alignEven(cursor);
     if (cursor + 4 > bytes.byteLength) {
-      return err(
+      return errorResult(
         'PHOTOSHOP_IRB_INVALID',
         'Photoshop IRB resource size field is truncated.'
       );
@@ -80,7 +80,7 @@ export function parsePhotoshopIrb(
       size > limits.maxSingleDecodedValueBytes ||
       cursor + size > bytes.byteLength
     ) {
-      return err(
+      return errorResult(
         size > limits.maxSingleDecodedValueBytes
           ? 'LIMIT_EXCEEDED'
           : 'PHOTOSHOP_IRB_INVALID',
@@ -91,7 +91,7 @@ export function parsePhotoshopIrb(
     cursor += size;
     cursor = alignEven(cursor);
     if (cursor > bytes.byteLength) {
-      return err(
+      return errorResult(
         'PHOTOSHOP_IRB_INVALID',
         'Photoshop IRB resource padding exceeds the input.'
       );
@@ -104,7 +104,7 @@ export function parsePhotoshopIrb(
       offset,
     });
     if (resources.length > limits.maxContainerEntries) {
-      return err(
+      return errorResult(
         'LIMIT_EXCEEDED',
         'Photoshop IRB resource count exceeds maxContainerEntries.'
       );
@@ -123,14 +123,14 @@ export function serializePhotoshopIrb(
       resource.id < 0 ||
       resource.id > 0xff_ff
     ) {
-      return err(
+      return errorResult(
         'PHOTOSHOP_IRB_INVALID',
         'Photoshop resource id must be a uint16.'
       );
     }
     const nameBytes = new Uint8Array(1 + resource.name.length);
     if (resource.name.length > 0xff) {
-      return err(
+      return errorResult(
         'PHOTOSHOP_IRB_INVALID',
         'Photoshop resource name is longer than 255 bytes.'
       );
@@ -139,7 +139,7 @@ export function serializePhotoshopIrb(
     for (let index = 0; index < resource.name.length; index += 1) {
       const code = resource.name.charCodeAt(index);
       if (code > 0x7f) {
-        return err(
+        return errorResult(
           'VALUE_NOT_REPRESENTABLE',
           'Photoshop resource names must be ASCII.'
         );
@@ -183,14 +183,17 @@ export function parseIptcIim(
   limits: Limits = DEFAULT_LIMITS
 ): Result<Array<IptcDataset>> {
   if (bytes.byteLength > limits.maxInputBytes) {
-    return err('LIMIT_EXCEEDED', 'IPTC-IIM input exceeds maxInputBytes.');
+    return errorResult(
+      'LIMIT_EXCEEDED',
+      'IPTC-IIM input exceeds maxInputBytes.'
+    );
   }
   const datasets: Array<IptcDataset> = [];
   let cursor = 0;
   while (cursor < bytes.byteLength) {
     const offset = cursor;
     if (cursor + 5 > bytes.byteLength || bytes[cursor] !== 0x1c) {
-      return err(
+      return errorResult(
         'IPTC_IIM_INVALID',
         'IPTC-IIM dataset marker 0x1C is missing or truncated.'
       );
@@ -205,13 +208,13 @@ export function parseIptcIim(
     } else {
       const lengthBytes = encodedLength & 0x7f_ff;
       if (lengthBytes < 1 || lengthBytes > 4) {
-        return err(
+        return errorResult(
           'IPTC_IIM_INVALID',
           'Extended IPTC dataset length-of-length is outside 1..4.'
         );
       }
       if (cursor + lengthBytes > bytes.byteLength) {
-        return err(
+        return errorResult(
           'IPTC_IIM_INVALID',
           'Extended IPTC dataset length is truncated.'
         );
@@ -226,7 +229,7 @@ export function parseIptcIim(
       length > limits.maxSingleDecodedValueBytes ||
       cursor + length > bytes.byteLength
     ) {
-      return err(
+      return errorResult(
         length > limits.maxSingleDecodedValueBytes
           ? 'LIMIT_EXCEEDED'
           : 'IPTC_IIM_INVALID',
@@ -241,7 +244,7 @@ export function parseIptcIim(
     });
     cursor += length;
     if (datasets.length > limits.maxContainerEntries) {
-      return err(
+      return errorResult(
         'LIMIT_EXCEEDED',
         'IPTC-IIM dataset count exceeds maxContainerEntries.'
       );
@@ -263,7 +266,7 @@ export function serializeIptcIim(
       dataset.dataset < 0 ||
       dataset.dataset > 0xff
     ) {
-      return err(
+      return errorResult(
         'IPTC_IIM_INVALID',
         'IPTC record and dataset numbers must be bytes.'
       );
@@ -343,7 +346,7 @@ export function decodeIptcText(
     let text = '';
     for (const byte of data) {
       if (byte > 0x7f) {
-        return err(
+        return errorResult(
           'TEXT_ENCODING_INVALID',
           'IPTC text uses the ISO 646 default but contains a byte above 0x7F; no encoding declaration is present.'
         );
@@ -352,7 +355,7 @@ export function decodeIptcText(
     }
     return ok({kind: 'text', text});
   }
-  return err(
+  return errorResult(
     'TEXT_ENCODING_INVALID',
     'IPTC CodedCharacterSet 1:90 declares an unsupported character set.'
   );
@@ -368,7 +371,7 @@ export function encodeIptcText(
   try {
     return ok(encodeAscii(text));
   } catch {
-    return err(
+    return errorResult(
       'VALUE_NOT_REPRESENTABLE',
       'Non-ASCII IPTC text needs the ESC % G UTF-8 declaration.'
     );

@@ -1,6 +1,6 @@
 import {warning} from '../core/diagnostics.ts';
 import {DEFAULT_LIMITS, checkTreeDepth} from '../core/limits.ts';
-import {err, ok} from '../core/result.ts';
+import {errorResult, ok} from '../core/result.ts';
 import type {Diagnostic, Limits, Result} from '../core/model.ts';
 import type {ExactRational} from '../core/values.ts';
 import {decodeAscii, encodeExifAscii} from '../core/values.ts';
@@ -112,13 +112,13 @@ export function parseTiff(
   limits: Limits = DEFAULT_LIMITS
 ): Result<TiffGraph> {
   if (bytes.byteLength > limits.maxInputBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `TIFF input is ${bytes.byteLength} bytes; maxInputBytes is ${limits.maxInputBytes}.`
     );
   }
   if (bytes.byteLength < 8) {
-    return err('TIFF_INVALID', 'TIFF header is shorter than 8 bytes.');
+    return errorResult('TIFF_INVALID', 'TIFF header is shorter than 8 bytes.');
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let byteOrder: TiffByteOrder;
@@ -127,18 +127,21 @@ export function parseTiff(
   } else if (bytes[0] === 0x4d && bytes[1] === 0x4d) {
     byteOrder = 'big';
   } else {
-    return err('TIFF_INVALID', 'TIFF byte-order marker must be II or MM.');
+    return errorResult(
+      'TIFF_INVALID',
+      'TIFF byte-order marker must be II or MM.'
+    );
   }
   const little = byteOrder === 'little';
   const magic = u16(view, 2, little);
   if (magic === 43) {
-    return err(
+    return errorResult(
       'UNSUPPORTED_FEATURE',
       'BigTIFF is outside the supported classic TIFF variant.'
     );
   }
   if (magic !== 42) {
-    return err('TIFF_INVALID', `TIFF magic is ${magic}, expected 42.`);
+    return errorResult('TIFF_INVALID', `TIFF magic is ${magic}, expected 42.`);
   }
   const firstIfdOffset = u32(view, 4, little);
   if (
@@ -146,7 +149,7 @@ export function parseTiff(
     firstIfdOffset % 2 !== 0 ||
     firstIfdOffset + 2 > bytes.byteLength
   ) {
-    return err(
+    return errorResult(
       'TIFF_INVALID',
       'First IFD offset is out of bounds or misaligned.'
     );
@@ -180,7 +183,7 @@ export function parseTiff(
     }
     visitedIfds += 1;
     if (visitedIfds > limits.maxContainerEntries) {
-      return err(
+      return errorResult(
         'LIMIT_EXCEEDED',
         `TIFF has more than maxContainerEntries (${limits.maxContainerEntries}) IFDs.`
       );
@@ -191,7 +194,7 @@ export function parseTiff(
     }
     const offset = pending.offset;
     if (offset < 8 || offset % 2 !== 0 || offset + 2 > bytes.byteLength) {
-      return err(
+      return errorResult(
         'TIFF_INVALID',
         `IFD offset ${offset} is out of bounds or misaligned.`
       );
@@ -202,7 +205,7 @@ export function parseTiff(
       entryCount > limits.maxContainerEntries ||
       offset + directoryLength > bytes.byteLength
     ) {
-      return err(
+      return errorResult(
         entryCount > limits.maxContainerEntries
           ? 'LIMIT_EXCEEDED'
           : 'TIFF_INVALID',
@@ -259,20 +262,20 @@ export function parseTiff(
         continue;
       }
       if (count > limits.maxCollectionItems) {
-        return err(
+        return errorResult(
           'LIMIT_EXCEEDED',
           `Tag 0x${tag.toString(16)} count exceeds maxCollectionItems.`
         );
       }
       const total = count * typeSize;
       if (!Number.isSafeInteger(total)) {
-        return err(
+        return errorResult(
           'TIFF_INVALID',
           `Tag 0x${tag.toString(16)} byte length overflows.`
         );
       }
       if (total > limits.maxSingleDecodedValueBytes) {
-        return err(
+        return errorResult(
           'LIMIT_EXCEEDED',
           `Tag 0x${tag.toString(16)} value exceeds maxSingleDecodedValueBytes.`
         );
@@ -286,7 +289,7 @@ export function parseTiff(
         valueOffset = u32(view, entryOffset + 8, little);
         inline = false;
         if (valueOffset % 2 !== 0) {
-          return err(
+          return errorResult(
             'TIFF_INVALID',
             `Tag 0x${tag.toString(16)} value offset is misaligned.`
           );
@@ -296,7 +299,7 @@ export function parseTiff(
           valueOffset + total > bytes.byteLength ||
           !Number.isSafeInteger(valueOffset + total)
         ) {
-          return err(
+          return errorResult(
             'TIFF_INVALID',
             `Tag 0x${tag.toString(16)} value is out of bounds.`
           );
@@ -404,7 +407,7 @@ export function decodeTiffEntryValue(
   byteOrder: TiffByteOrder
 ): Result<TiffDecodedValue> {
   if (!entry.typeKnown || entry.valueBytes === null) {
-    return err(
+    return errorResult(
       'TIFF_TYPE_UNKNOWN',
       `Tag 0x${entry.tag.toString(16)} has an unknown type.`
     );
@@ -483,7 +486,7 @@ export function decodeTiffEntryValue(
     case 7:
       return ok({kind: 'bytes', bytes: bytes.slice()});
     default:
-      return err(
+      return errorResult(
         'TIFF_TYPE_UNKNOWN',
         `Tag 0x${entry.tag.toString(16)} has unsupported field type ${entry.type}.`
       );
@@ -500,7 +503,7 @@ export function decodeTiffIntegers(
   }
   return decoded.value.kind === 'integers'
     ? ok(decoded.value.values)
-    : err('TIFF_VALUE_INVALID', 'TIFF value is not an integer field.');
+    : errorResult('TIFF_VALUE_INVALID', 'TIFF value is not an integer field.');
 }
 
 function decodeOffsetValues(
@@ -513,7 +516,7 @@ function decodeOffsetValues(
     entry.type === 5 ||
     entry.type === 10
   ) {
-    return err(
+    return errorResult(
       'TIFF_POINTER_INVALID',
       'TIFF pointer value has an unusable type.'
     );
@@ -529,50 +532,65 @@ export function encodeTiffNumbers(
   const little = byteOrder === 'little';
   const size = TIFF_TYPE_SIZES[type];
   if (size === undefined || ![1, 3, 4, 6, 8, 9, 13].includes(type)) {
-    return err('TIFF_TYPE_UNKNOWN', `Cannot encode TIFF integer type ${type}.`);
+    return errorResult(
+      'TIFF_TYPE_UNKNOWN',
+      `Cannot encode TIFF integer type ${type}.`
+    );
   }
   const bytes = new Uint8Array(values.length * size);
   const view = new DataView(bytes.buffer);
   for (let index = 0; index < values.length; index += 1) {
     const value = values[index]!;
     if (!Number.isInteger(value)) {
-      return err('VALUE_INVALID', 'TIFF integer values must be integers.');
+      return errorResult(
+        'VALUE_INVALID',
+        'TIFF integer values must be integers.'
+      );
     }
     switch (type) {
       case 1:
         if (value < 0 || value > 0xff) {
-          return err('VALUE_INVALID', 'TIFF BYTE is outside 0..255.');
+          return errorResult('VALUE_INVALID', 'TIFF BYTE is outside 0..255.');
         }
         bytes[index] = value;
         break;
       case 6:
         if (value < -128 || value > 127) {
-          return err('VALUE_INVALID', 'TIFF SBYTE is outside -128..127.');
+          return errorResult(
+            'VALUE_INVALID',
+            'TIFF SBYTE is outside -128..127.'
+          );
         }
         bytes[index] = value & 0xff;
         break;
       case 3:
         if (value < 0 || value > 0xff_ff) {
-          return err('VALUE_INVALID', 'TIFF SHORT is outside 0..65535.');
+          return errorResult(
+            'VALUE_INVALID',
+            'TIFF SHORT is outside 0..65535.'
+          );
         }
         view.setUint16(index * 2, value, little);
         break;
       case 8:
         if (value < -0x80_00 || value > 0x7f_ff) {
-          return err('VALUE_INVALID', 'TIFF SSHORT is out of range.');
+          return errorResult('VALUE_INVALID', 'TIFF SSHORT is out of range.');
         }
         view.setInt16(index * 2, value, little);
         break;
       case 4:
       case 13:
         if (value < 0 || value > 0xff_ff_ff_ff) {
-          return err('VALUE_INVALID', 'TIFF LONG is outside 0..4294967295.');
+          return errorResult(
+            'VALUE_INVALID',
+            'TIFF LONG is outside 0..4294967295.'
+          );
         }
         view.setUint32(index * 4, value, little);
         break;
       case 9:
         if (value < -0x80_00_00_00 || value > 0x7f_ff_ff_ff) {
-          return err('VALUE_INVALID', 'TIFF SLONG is out of range.');
+          return errorResult('VALUE_INVALID', 'TIFF SLONG is out of range.');
         }
         view.setInt32(index * 4, value, little);
         break;
@@ -595,7 +613,10 @@ export function encodeTiffRationals(
       !Number.isInteger(value.numerator) ||
       !Number.isInteger(value.denominator)
     ) {
-      return err('VALUE_INVALID', 'TIFF rational parts must be integers.');
+      return errorResult(
+        'VALUE_INVALID',
+        'TIFF rational parts must be integers.'
+      );
     }
     if (signed) {
       if (
@@ -604,7 +625,10 @@ export function encodeTiffRationals(
         value.denominator < -0x80_00_00_00 ||
         value.denominator > 0x7f_ff_ff_ff
       ) {
-        return err('VALUE_INVALID', 'TIFF SRATIONAL part is out of range.');
+        return errorResult(
+          'VALUE_INVALID',
+          'TIFF SRATIONAL part is out of range.'
+        );
       }
       view.setInt32(index * 8, value.numerator, little);
       view.setInt32(index * 8 + 4, value.denominator, little);
@@ -615,7 +639,10 @@ export function encodeTiffRationals(
         value.denominator < 0 ||
         value.denominator > 0xff_ff_ff_ff
       ) {
-        return err('VALUE_INVALID', 'TIFF RATIONAL part is out of range.');
+        return errorResult(
+          'VALUE_INVALID',
+          'TIFF RATIONAL part is out of range.'
+        );
       }
       view.setUint32(index * 8, value.numerator, little);
       view.setUint32(index * 8 + 4, value.denominator, little);
@@ -668,7 +695,7 @@ function flattenBuild(
   while (stack.length > 0) {
     const item = stack.pop()!;
     if (seen.has(item.node)) {
-      return err(
+      return errorResult(
         'TIFF_BUILD_INVALID',
         'A build IFD object is reused; sharing IFDs is not created implicitly.'
       );
@@ -682,13 +709,13 @@ function flattenBuild(
     const pointerValues = new Map<number, Array<TiffBuildChild>>();
     for (const child of item.node.children ?? []) {
       if (!TIFF_POINTER_TAGS.has(child.tag)) {
-        return err(
+        return errorResult(
           'TIFF_BUILD_INVALID',
           `Child IFD tag 0x${child.tag.toString(16)} is not a TIFF pointer tag.`
         );
       }
       if (child.tag !== 330 && pointerValues.has(child.tag)) {
-        return err(
+        return errorResult(
           'TIFF_BUILD_INVALID',
           `Pointer tag 0x${child.tag.toString(16)} has more than one child.`
         );
@@ -699,7 +726,7 @@ function flattenBuild(
     }
     for (const tag of pointerValues.keys()) {
       if (entries.some((entry) => entry.tag === tag)) {
-        return err(
+        return errorResult(
           'TIFF_BUILD_INVALID',
           `Pointer tag 0x${tag.toString(16)} must not also be supplied as a plain entry.`
         );
@@ -744,7 +771,10 @@ export function buildTiff(
     const pointerTagCount = node.pointerValues.size;
     const entryCount = node.entries.length + pointerTagCount;
     if (entryCount > 0xff_ff) {
-      return err('TIFF_BUILD_INVALID', 'IFD has more than 65535 entries.');
+      return errorResult(
+        'TIFF_BUILD_INVALID',
+        'IFD has more than 65535 entries.'
+      );
     }
     node.offset = cursor;
     cursor += 2 + entryCount * 12 + 4;
@@ -790,19 +820,19 @@ export function buildTiff(
   for (const item of allEntries) {
     const typeSize = TIFF_TYPE_SIZES[item.entry.type];
     if (typeSize === undefined) {
-      return err(
+      return errorResult(
         'TIFF_TYPE_UNKNOWN',
         `Build entry 0x${item.entry.tag.toString(16)} uses unknown type ${item.entry.type}.`
       );
     }
     if (item.value.length % typeSize !== 0) {
-      return err(
+      return errorResult(
         'TIFF_BUILD_INVALID',
         `Build entry 0x${item.entry.tag.toString(16)} length is not a multiple of its type size.`
       );
     }
     if (item.value.length > limits.maxSingleDecodedValueBytes) {
-      return err(
+      return errorResult(
         'LIMIT_EXCEEDED',
         'A TIFF build value exceeds maxSingleDecodedValueBytes.'
       );
@@ -813,7 +843,7 @@ export function buildTiff(
     }
   }
   if (cursor > limits.maxOutputBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `Built TIFF is ${cursor} bytes; maxOutputBytes is ${limits.maxOutputBytes}.`
     );
@@ -838,10 +868,13 @@ export function buildTiff(
         (entry, index) => index > 0 && entry.tag === entries[index - 1]!.tag
       )
     ) {
-      return err('TIFF_BUILD_INVALID', 'An IFD cannot contain duplicate tags.');
+      return errorResult(
+        'TIFF_BUILD_INVALID',
+        'An IFD cannot contain duplicate tags.'
+      );
     }
     if (node.source.next && !bySource.has(node.source.next)) {
-      return err(
+      return errorResult(
         'TIFF_BUILD_INVALID',
         'A build IFD next link is not part of the built graph.'
       );
@@ -904,10 +937,13 @@ function encodeEntryValue(
 ): Result<{count: number; inline: boolean}> {
   const size = TIFF_TYPE_SIZES[type];
   if (size === undefined) {
-    return err('TIFF_TYPE_UNKNOWN', `TIFF field type ${type} is unknown.`);
+    return errorResult(
+      'TIFF_TYPE_UNKNOWN',
+      `TIFF field type ${type} is unknown.`
+    );
   }
   if (valueBytes.length % size !== 0) {
-    return err(
+    return errorResult(
       'TIFF_VALUE_INVALID',
       'Value length is not a multiple of the TIFF field type size.'
     );
@@ -949,13 +985,13 @@ export function editTiffEntries(
   for (const edit of edits) {
     const ifd = input.byOffset.get(edit.ifdOffset);
     if (!ifd) {
-      return err(
+      return errorResult(
         'TIFF_EDIT_INVALID',
         `Edit references missing IFD ${edit.ifdOffset}.`
       );
     }
     if (STRUCTURAL_TAGS.has(edit.tag)) {
-      return err(
+      return errorResult(
         'OPERATION_UNSUPPORTED',
         `Tag 0x${edit.tag.toString(16)} is a structural offset tag.`
       );
@@ -966,7 +1002,10 @@ export function editTiffEntries(
       edit.type !== undefined &&
       TIFF_TYPE_SIZES[edit.type] === undefined
     ) {
-      return err('TIFF_TYPE_UNKNOWN', `Edit type ${edit.type} is unknown.`);
+      return errorResult(
+        'TIFF_TYPE_UNKNOWN',
+        `Edit type ${edit.type} is unknown.`
+      );
     }
     const existing = ifd.entries.find((entry) => entry.tag === edit.tag);
     if (
@@ -975,7 +1014,7 @@ export function editTiffEntries(
       existing.typeKnown &&
       existing.type !== edit.type
     ) {
-      return err(
+      return errorResult(
         'TIFF_EDIT_INVALID',
         `Replacing tag 0x${edit.tag.toString(16)} must keep its field type.`
       );
@@ -985,20 +1024,20 @@ export function editTiffEntries(
       edit.valueBytes !== null &&
       edit.type === undefined
     ) {
-      return err(
+      return errorResult(
         'TIFF_TYPE_UNKNOWN',
         `Tag 0x${edit.tag.toString(16)} needs an explicit type when replaced.`
       );
     }
     if (!existing && edit.valueBytes !== null && edit.type === undefined) {
-      return err(
+      return errorResult(
         'TIFF_EDIT_INVALID',
         `Adding tag 0x${edit.tag.toString(16)} requires a type.`
       );
     }
     const byTag = editsByIfd.get(edit.ifdOffset) ?? new Map<number, TiffEdit>();
     if (byTag.has(edit.tag)) {
-      return err(
+      return errorResult(
         'TIFF_EDIT_INVALID',
         `Duplicate edit for tag 0x${edit.tag.toString(16)}.`
       );
@@ -1016,7 +1055,7 @@ export function editTiffEntries(
       }
       affected.add(current.offset);
       if (input.sharedOffsets.has(current.offset)) {
-        return err(
+        return errorResult(
           'OPERATION_UNSUPPORTED',
           `IFD ${current.offset} is shared; rewriting it would require a vendor-specific relocation.`
         );
@@ -1117,7 +1156,7 @@ export function editTiffEntries(
         }
         const type = edit.type ?? entry.type;
         if (!entry.typeKnown && edit.type === undefined) {
-          return err(
+          return errorResult(
             'TIFF_TYPE_UNKNOWN',
             `Tag 0x${entry.tag.toString(16)} needs a type.`
           );
@@ -1221,7 +1260,7 @@ export function editTiffEntries(
     );
     for (let index = 1; index < item.entries.length; index += 1) {
       if (item.entries[index]!.tag === item.entries[index - 1]!.tag) {
-        return err(
+        return errorResult(
           'TIFF_EDIT_INVALID',
           'An edited IFD would contain duplicate tags.'
         );
@@ -1251,7 +1290,7 @@ export function editTiffEntries(
     }
   }
   if (cursor > DEFAULT_LIMITS.maxOutputBytes) {
-    return err(
+    return errorResult(
       'LIMIT_EXCEEDED',
       `Edited TIFF is ${cursor} bytes; maxOutputBytes is ${DEFAULT_LIMITS.maxOutputBytes}.`
     );
@@ -1291,7 +1330,7 @@ export function editTiffEntries(
 
   const after = parseTiff(output, DEFAULT_LIMITS);
   if (!after.ok) {
-    return err(
+    return errorResult(
       'TIFF_WRITE_INVALID',
       `Edited TIFF does not re-parse: ${after.error.message}`
     );
