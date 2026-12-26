@@ -5,6 +5,7 @@ import type {
   ProofRef,
 } from '../../src/index.ts';
 
+import {runInNewContext} from 'node:vm';
 import {describe, expect, test} from 'vite-plus/test';
 
 import {isUint8Array} from '../../src/core/bytes.ts';
@@ -114,6 +115,34 @@ describe('value guards', () => {
     for (const value of rejected) {
       expect(isUint8Array(value)).toBe(false);
     }
+  });
+
+  test('isUint8Array rejects values that only spoof the Uint8Array tag', () => {
+    const taggedObject = {[Symbol.toStringTag]: 'Uint8Array', length: 0};
+    expect(Object.prototype.toString.call(taggedObject)).toBe(
+      '[object Uint8Array]'
+    );
+    expect(isUint8Array(taggedObject)).toBe(false);
+
+    const spoofedClamped = Object.defineProperty(
+      new Uint8ClampedArray(1),
+      Symbol.toStringTag,
+      {value: 'Uint8Array'}
+    );
+    expect(isUint8Array(spoofedClamped)).toBe(false);
+
+    const spoofedView = Object.defineProperty(
+      new DataView(new ArrayBuffer(1)),
+      Symbol.toStringTag,
+      {value: 'Uint8Array'}
+    );
+    expect(isUint8Array(spoofedView)).toBe(false);
+  });
+
+  test('isUint8Array accepts a Uint8Array from another realm', () => {
+    const foreign: unknown = runInNewContext('new Uint8Array([1, 2, 3])');
+    expect(foreign).not.toBeInstanceOf(Uint8Array);
+    expect(isUint8Array(foreign)).toBe(true);
   });
 
   test('isUnknownRecord rejects null, arrays and non-objects', () => {
