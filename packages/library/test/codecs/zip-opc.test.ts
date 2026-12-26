@@ -540,6 +540,54 @@ describe('ZIP parsing, entry reads and byte-preserving rewrites', () => {
       error: {code: 'UNSUPPORTED_FEATURE'},
     });
   });
+
+  test('returns LIMIT_EXCEEDED when building or rewriting crosses maxOutputBytes', () => {
+    const entries = [
+      {name: 'a.txt', data: encoder.encode('one'), method: 'stored' as const},
+      {name: 'b.txt', data: encoder.encode('two'), method: 'stored' as const},
+    ];
+    const built = buildZip(entries);
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    expect(
+      buildZip(entries, {
+        ...DEFAULT_LIMITS,
+        maxOutputBytes: built.value.byteLength - 1,
+      })
+    ).toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+    expect(
+      buildZip(entries, {
+        ...DEFAULT_LIMITS,
+        maxOutputBytes: built.value.byteLength,
+      }).ok
+    ).toBe(true);
+    const archive = parseOrThrow(built.value);
+    const full = rewriteZipEntries(archive, new Map());
+    expect(full.ok).toBe(true);
+    if (!full.ok) {
+      return;
+    }
+    for (
+      let limit = archive.centralDirectoryOffset;
+      limit < full.value.byteLength;
+      limit += 1
+    ) {
+      expect(
+        rewriteZipEntries(archive, new Map(), {
+          ...DEFAULT_LIMITS,
+          maxOutputBytes: limit,
+        })
+      ).toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+    }
+    expect(
+      rewriteZipEntries(archive, new Map(), {
+        ...DEFAULT_LIMITS,
+        maxOutputBytes: full.value.byteLength,
+      }).ok
+    ).toBe(true);
+  });
 });
 
 describe('OPC names, content types and relationships', () => {

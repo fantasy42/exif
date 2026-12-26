@@ -13,6 +13,8 @@ import {
   crc32,
 } from './zip-common.ts';
 
+class ZipOutputLimitError extends Error {}
+
 export function rewriteZipEntries(
   archive: ZipArchive,
   replacements: ReadonlyMap<string, Uint8Array>,
@@ -56,7 +58,7 @@ export function rewriteZipEntries(
     outputChunks.push(chunk);
     outputLength += chunk.byteLength;
     if (outputLength > limits.maxOutputBytes) {
-      throw new Error('ZIP output limit');
+      throw new ZipOutputLimitError('ZIP output exceeds maxOutputBytes.');
     }
   };
   try {
@@ -122,66 +124,66 @@ export function rewriteZipEntries(
     if (sourceCursor < archive.centralDirectoryOffset) {
       append(archive.bytes.slice(sourceCursor, archive.centralDirectoryOffset));
     }
-  } catch {
-    return errorResult('LIMIT_EXCEEDED', 'ZIP output exceeds maxOutputBytes.');
-  }
-  const centralOffset = outputLength;
-  for (const entry of archive.entries) {
-    const header = entry.centralHeaderBytes.slice();
-    const view = new DataView(header.buffer);
-    const localOffset = newOffsets.get(entry)!;
-    if (localOffset > 0xff_ff_ff_ff) {
-      return errorResult(
-        'UNSUPPORTED_FEATURE',
-        'ZIP64 local-header offsets are not written by this helper.'
-      );
-    }
-    view.setUint32(42, localOffset, true);
-    const replacement = replacements.get(entry.name);
-    if (replacement !== undefined) {
-      const compressed =
-        entry.method === 0
-          ? replacement.byteLength
-          : deflateSync(replacement, {level: 6}).byteLength;
-      if (
-        compressed > 0xff_ff_ff_ff ||
-        replacement.byteLength > 0xff_ff_ff_ff
-      ) {
+    const centralOffset = outputLength;
+    for (const entry of archive.entries) {
+      const header = entry.centralHeaderBytes.slice();
+      const view = new DataView(header.buffer);
+      const localOffset = newOffsets.get(entry)!;
+      if (localOffset > 0xff_ff_ff_ff) {
         return errorResult(
           'UNSUPPORTED_FEATURE',
-          'ZIP64 sizes are not written by this helper.'
+          'ZIP64 local-header offsets are not written by this helper.'
         );
       }
-      view.setUint16(8, entry.flags & ~0x00_08, true);
-      view.setUint32(16, crc32(replacement), true);
-      view.setUint32(20, compressed, true);
-      view.setUint32(24, replacement.byteLength, true);
+      view.setUint32(42, localOffset, true);
+      const replacement = replacements.get(entry.name);
+      if (replacement !== undefined) {
+        const compressed =
+          entry.method === 0
+            ? replacement.byteLength
+            : deflateSync(replacement, {level: 6}).byteLength;
+        if (
+          compressed > 0xff_ff_ff_ff ||
+          replacement.byteLength > 0xff_ff_ff_ff
+        ) {
+          return errorResult(
+            'UNSUPPORTED_FEATURE',
+            'ZIP64 sizes are not written by this helper.'
+          );
+        }
+        view.setUint16(8, entry.flags & ~0x00_08, true);
+        view.setUint32(16, crc32(replacement), true);
+        view.setUint32(20, compressed, true);
+        view.setUint32(24, replacement.byteLength, true);
+      }
+      append(header);
+      append(entry.rawName);
+      append(entry.centralExtra);
+      append(entry.comment);
     }
-    append(header);
-    append(entry.rawName);
-    append(entry.centralExtra);
-    append(entry.comment);
-  }
-  const centralSize = outputLength - centralOffset;
-  if (centralOffset > 0xff_ff_ff_ff || centralSize > 0xff_ff_ff_ff) {
-    return errorResult(
-      'UNSUPPORTED_FEATURE',
-      'ZIP64 central directory offsets are not written by this helper.'
-    );
-  }
-  const eocd = new Uint8Array(22);
-  const view = new DataView(eocd.buffer);
-  view.setUint32(0, EOCD_SIGNATURE, true);
-  view.setUint16(4, 0, true);
-  view.setUint16(6, 0, true);
-  view.setUint16(8, archive.entries.length, true);
-  view.setUint16(10, archive.entries.length, true);
-  view.setUint32(12, centralSize, true);
-  view.setUint32(16, centralOffset, true);
-  view.setUint16(20, archive.comment.byteLength, true);
-  append(eocd);
-  append(archive.comment);
-  if (outputLength > limits.maxOutputBytes) {
+    const centralSize = outputLength - centralOffset;
+    if (centralOffset > 0xff_ff_ff_ff || centralSize > 0xff_ff_ff_ff) {
+      return errorResult(
+        'UNSUPPORTED_FEATURE',
+        'ZIP64 central directory offsets are not written by this helper.'
+      );
+    }
+    const eocd = new Uint8Array(22);
+    const view = new DataView(eocd.buffer);
+    view.setUint32(0, EOCD_SIGNATURE, true);
+    view.setUint16(4, 0, true);
+    view.setUint16(6, 0, true);
+    view.setUint16(8, archive.entries.length, true);
+    view.setUint16(10, archive.entries.length, true);
+    view.setUint32(12, centralSize, true);
+    view.setUint32(16, centralOffset, true);
+    view.setUint16(20, archive.comment.byteLength, true);
+    append(eocd);
+    append(archive.comment);
+  } catch (error) {
+    if (!(error instanceof ZipOutputLimitError)) {
+      throw error;
+    }
     return errorResult('LIMIT_EXCEEDED', 'ZIP output exceeds maxOutputBytes.');
   }
   const output = new Uint8Array(outputLength);
