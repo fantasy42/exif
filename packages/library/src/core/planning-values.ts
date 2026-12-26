@@ -7,7 +7,6 @@ import type {
   IntegerListValue,
   MeasureValue,
   Result,
-  TemporalValue,
   TextListValue,
   TextValue,
   TypedValue,
@@ -17,6 +16,7 @@ import type {ExactRational} from './numeric-values.ts';
 import type {FieldDefinition} from './registry.ts';
 
 import {isUint8Array} from './bytes.ts';
+import {validateTemporal} from './planning-temporal.ts';
 import {errorResult, ok} from './result.ts';
 import {isUnknownRecord} from './unknown.ts';
 import {temporalValuesEqual} from './values.ts';
@@ -43,23 +43,6 @@ const UNIT_IDS = new Set<string>([
   'px/in',
   'm',
   'deg',
-]);
-
-const TEMPORAL_ZONES = new Set<string>([
-  'stated',
-  'defined-utc',
-  'floating',
-  'unknown',
-]);
-
-const TEMPORAL_PRECISIONS = new Set<string>([
-  'year',
-  'month',
-  'day',
-  'hour',
-  'minute',
-  'second',
-  'subsecond',
 ]);
 
 function isTypedValue(value: unknown): value is TypedValue {
@@ -113,11 +96,12 @@ export function cloneValueInput(value: unknown): Result<ValueInput> {
     return ok(value);
   }
   if (Array.isArray(value)) {
-    if (value.every((item) => typeof item === 'string')) {
-      return ok([...value]);
+    const items = Array.from(value);
+    if (items.every((item) => typeof item === 'string')) {
+      return ok([...items]);
     }
-    if (value.every((item) => typeof item === 'number')) {
-      return ok([...value]);
+    if (items.every((item) => typeof item === 'number')) {
+      return ok([...items]);
     }
     return errorResult(
       'VALUE_INVALID',
@@ -242,17 +226,23 @@ function validateMeasure(
 function validateIntegerList(
   value: IntegerListValue
 ): Result<IntegerListValue> {
-  if (
-    value.kind !== 'integer-list' ||
-    !Array.isArray(value.values) ||
-    !value.values.every((item) => Number.isSafeInteger(item))
-  ) {
+  if (value.kind !== 'integer-list' || !Array.isArray(value.values)) {
     return errorResult(
       'VALUE_INVALID',
       'Integer-list items must be safe integers.'
     );
   }
-  return ok({kind: 'integer-list', values: [...value.values]});
+  const values: Array<number> = [];
+  for (const item of value.values) {
+    if (!Number.isSafeInteger(item)) {
+      return errorResult(
+        'VALUE_INVALID',
+        'Integer-list items must be safe integers.'
+      );
+    }
+    values.push(item);
+  }
+  return ok({kind: 'integer-list', values});
 }
 
 function validateCode(value: CodeValue): Result<CodeValue> {
@@ -285,121 +275,6 @@ function validateCoordinate(value: CoordinateValue): Result<CoordinateValue> {
     return errorResult(
       'VALUE_INVALID',
       'CoordinateValue requires an axis and finite degrees.'
-    );
-  }
-  return ok({...value});
-}
-
-function validateTemporal(value: TemporalValue): Result<TemporalValue> {
-  if (value.kind !== 'temporal') {
-    return errorResult(
-      'VALUE_INVALID',
-      'Temporal input must be a TemporalValue.'
-    );
-  }
-  if (
-    typeof value.includesDate !== 'boolean' ||
-    typeof value.includesTime !== 'boolean'
-  ) {
-    return errorResult(
-      'VALUE_INVALID',
-      'Temporal includesDate and includesTime must be booleans.'
-    );
-  }
-  if (typeof value.zone !== 'string' || !TEMPORAL_ZONES.has(value.zone)) {
-    return errorResult('VALUE_INVALID', 'Temporal zone is invalid.');
-  }
-  if (
-    typeof value.precision !== 'string' ||
-    !TEMPORAL_PRECISIONS.has(value.precision)
-  ) {
-    return errorResult('VALUE_INVALID', 'Temporal precision is invalid.');
-  }
-  const dateValues = [value.year, value.month, value.day];
-  for (const part of dateValues) {
-    if (part !== undefined && (!Number.isInteger(part) || part < 0)) {
-      return errorResult(
-        'VALUE_INVALID',
-        'Temporal date components are invalid.'
-      );
-    }
-  }
-  if (value.month !== undefined && (value.month < 1 || value.month > 12)) {
-    return errorResult('VALUE_INVALID', 'Temporal month must be 1 through 12.');
-  }
-  if (value.day !== undefined && (value.day < 1 || value.day > 31)) {
-    return errorResult('VALUE_INVALID', 'Temporal day must be 1 through 31.');
-  }
-  const timeValues = [value.hour, value.minute, value.second];
-  for (const part of timeValues) {
-    if (part !== undefined && (!Number.isInteger(part) || part < 0)) {
-      return errorResult(
-        'VALUE_INVALID',
-        'Temporal time components are invalid.'
-      );
-    }
-  }
-  if (value.hour !== undefined && value.hour > 23) {
-    return errorResult('VALUE_INVALID', 'Temporal hour must be 0 through 23.');
-  }
-  if (value.minute !== undefined && value.minute > 59) {
-    return errorResult(
-      'VALUE_INVALID',
-      'Temporal minute must be 0 through 59.'
-    );
-  }
-  if (value.second !== undefined && value.second > 59) {
-    return errorResult(
-      'VALUE_INVALID',
-      'Temporal second must be 0 through 59.'
-    );
-  }
-  if (
-    value.fractionalSecond !== undefined &&
-    (typeof value.fractionalSecond !== 'string' ||
-      !/^\d+$/.test(value.fractionalSecond))
-  ) {
-    return errorResult(
-      'VALUE_INVALID',
-      'Temporal fractionalSecond must be decimal digits.'
-    );
-  }
-  if (value.includesDate && value.year === undefined) {
-    return errorResult(
-      'VALUE_INVALID',
-      'A date-bearing temporal value needs a year.'
-    );
-  }
-  if (
-    value.includesTime &&
-    (value.hour === undefined || value.minute === undefined)
-  ) {
-    return errorResult(
-      'VALUE_INVALID',
-      'A time-bearing temporal value needs an hour and minute.'
-    );
-  }
-  if (value.zone === 'stated') {
-    if (
-      !Number.isInteger(value.utcOffsetMinutes) ||
-      Math.abs(value.utcOffsetMinutes!) > 23 * 60 + 59
-    ) {
-      return errorResult(
-        'VALUE_INVALID',
-        'A stated zone needs a valid utcOffsetMinutes.'
-      );
-    }
-  } else if (value.zone === 'defined-utc') {
-    if (value.utcOffsetMinutes !== 0) {
-      return errorResult(
-        'VALUE_INVALID',
-        'A defined-utc value must have offset 0.'
-      );
-    }
-  } else if (value.utcOffsetMinutes !== null) {
-    return errorResult(
-      'VALUE_INVALID',
-      'A non-stated zone must have a null offset.'
     );
   }
   return ok({...value});
@@ -462,16 +337,17 @@ export function normalizeValueInput(
     }
     case 'text-list': {
       if (Array.isArray(input)) {
-        if (!input.every((item) => typeof item === 'string')) {
-          return errorResult(
-            'VALUE_INVALID',
-            `${definition.id} requires string items.`
-          );
+        const items: Array<TextValue> = [];
+        for (const item of input) {
+          if (typeof item !== 'string') {
+            return errorResult(
+              'VALUE_INVALID',
+              `${definition.id} requires string items.`
+            );
+          }
+          items.push({kind: 'text', text: item});
         }
-        return ok({
-          kind: 'text-list',
-          items: input.map((text) => ({kind: 'text', text})),
-        });
+        return ok({kind: 'text-list', items});
       }
       if (isTypedValue(input) && input.kind === 'text-list') {
         return validateTextList(input);

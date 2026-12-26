@@ -185,7 +185,9 @@ export function selectOccurrences(
       selected: view.occurrences.filter((occurrence) =>
         wanted.has(occurrence.id)
       ),
-      excluded: [],
+      excluded: view.occurrences.filter(
+        (occurrence) => !wanted.has(occurrence.id)
+      ),
     });
   }
   const excludedIds = new Set(targets.exclude);

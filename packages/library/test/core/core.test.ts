@@ -1498,6 +1498,9 @@ describe('request normalization and selection', () => {
     expect(only.ok && only.value.selected.map((item) => item.id)).toEqual([
       'b',
     ]);
+    expect(only.ok && only.value.excluded.map((item) => item.id)).toEqual([
+      'a',
+    ]);
     const except = selectOccurrences(view, {mode: 'allExcept', exclude: ['a']});
     expect(except.ok && except.value.selected.map((item) => item.id)).toEqual([
       'b',
@@ -1663,6 +1666,7 @@ describe('request normalization and selection', () => {
       {kind: 'bogus'},
       {kind: 'text'},
       {kind: 'text', text: 7},
+      new Array(2),
     ]) {
       expect(
         normalizeInvalidRequest({
@@ -1756,6 +1760,35 @@ describe('request normalization and selection', () => {
       },
     ]);
 
+    const onlyLeftover = planFieldChange({
+      change: 8,
+      op: 'set',
+      view: setView,
+      subject: 'root',
+      targets: {mode: 'only', occurrences: ['replace']},
+      value: newValue,
+      addScope: 'exif:comment',
+    });
+    expect(
+      onlyLeftover.operations.map((operation) => [
+        operation.occurrence,
+        operation.outcome,
+        operation.reason,
+      ])
+    ).toEqual([
+      ['replace', 'replace', undefined],
+      ['equal', 'excluded', 'EXCLUDED_BY_REQUEST'],
+      ['read-only', 'excluded', 'EXCLUDED_BY_REQUEST'],
+    ]);
+    expect(onlyLeftover.effects).toEqual([
+      {
+        code: 'COPY_REMAINS',
+        message: 'Change 8 deliberately leaves 2 comment occurrences.',
+        requiresAcknowledgement: true,
+        targets: ['equal', 'read-only'],
+      },
+    ]);
+
     const unrepresentable = planFieldChange({
       change: 2,
       op: 'set',
@@ -1775,9 +1808,18 @@ describe('request normalization and selection', () => {
     ).toEqual([
       ['equal', 'blocked', 'VALUE_NOT_REPRESENTABLE'],
       ['replace', 'replace', undefined],
+      ['read-only', 'excluded', 'EXCLUDED_BY_REQUEST'],
     ]);
     expect(unrepresentable.blockers.map((item) => item.code)).toEqual([
       'VALUE_NOT_REPRESENTABLE',
+    ]);
+    expect(unrepresentable.effects).toEqual([
+      {
+        code: 'COPY_REMAINS',
+        message: 'Change 2 deliberately leaves 1 comment occurrence.',
+        requiresAcknowledgement: true,
+        targets: ['read-only'],
+      },
     ]);
 
     const deleteView: FieldView = {
@@ -1817,6 +1859,61 @@ describe('request normalization and selection', () => {
     ]);
     expect(deleted.plannedRemoved.map((item) => item.id)).toEqual(['removed']);
     expect(deleted.blockers).toEqual([]);
+
+    const deletedOnly = planFieldChange({
+      change: 9,
+      op: 'delete',
+      view: deleteView,
+      subject: 'root',
+      targets: {mode: 'only', occurrences: ['removed']},
+    });
+    expect(
+      deletedOnly.operations.map((operation) => [
+        operation.occurrence,
+        operation.outcome,
+        operation.reason,
+      ])
+    ).toEqual([
+      ['removed', 'remove', undefined],
+      ['kept', 'excluded', 'EXCLUDED_BY_REQUEST'],
+      ['left', 'excluded', 'EXCLUDED_BY_REQUEST'],
+    ]);
+    expect(deletedOnly.effects).toMatchObject([
+      {
+        code: 'COPY_REMAINS',
+        requiresAcknowledgement: true,
+        targets: ['kept', 'left'],
+      },
+    ]);
+    expect(deletedOnly.plannedRemoved.map((item) => item.id)).toEqual([
+      'removed',
+    ]);
+
+    const deletedNone = planFieldChange({
+      change: 10,
+      op: 'delete',
+      view: deleteView,
+      subject: 'root',
+      targets: {mode: 'only', occurrences: []},
+    });
+    expect(
+      deletedNone.operations.map((operation) => [
+        operation.occurrence,
+        operation.outcome,
+      ])
+    ).toEqual([
+      ['kept', 'excluded'],
+      ['removed', 'excluded'],
+      ['left', 'excluded'],
+    ]);
+    expect(deletedNone.effects).toMatchObject([
+      {
+        code: 'COPY_REMAINS',
+        requiresAcknowledgement: true,
+        targets: ['kept', 'removed', 'left'],
+      },
+    ]);
+    expect(deletedNone.plannedRemoved).toEqual([]);
 
     const emptyView: FieldView = {
       field: 'comment',
@@ -1918,6 +2015,63 @@ describe('request normalization and selection', () => {
       }).ok
     ).toBe(false);
 
+    const dateValue = {
+      kind: 'temporal',
+      includesDate: true,
+      includesTime: false,
+      year: 2024,
+      month: 2,
+      day: 29,
+      zone: 'floating',
+      utcOffsetMinutes: null,
+      precision: 'day',
+    } as const;
+    expect(normalizeValueInput(temporal, dateValue).ok).toBe(true);
+    expect(
+      normalizeValueInput(temporal, {
+        kind: 'temporal',
+        includesDate: true,
+        includesTime: false,
+        year: 2024,
+        month: 2,
+        zone: 'floating',
+        utcOffsetMinutes: null,
+        precision: 'month',
+      }).ok
+    ).toBe(true);
+    for (const invalidTemporal of [
+      {...dateValue, day: 31},
+      {...dateValue, year: 2023},
+      {...dateValue, month: 4, day: 31},
+      {...dateValue, precision: 'year'},
+      {
+        kind: 'temporal',
+        includesDate: true,
+        includesTime: false,
+        year: 2024,
+        day: 2,
+        zone: 'floating',
+        utcOffsetMinutes: null,
+        precision: 'day',
+      },
+      {
+        kind: 'temporal',
+        includesDate: true,
+        includesTime: false,
+        year: 2024,
+        month: 2,
+        day: 29,
+        fractionalSecond: '5',
+        zone: 'floating',
+        utcOffsetMinutes: null,
+        precision: 'day',
+      },
+      {...temporalValue, precision: 'minute'},
+      {...temporalValue, fractionalSecond: '5'},
+    ]) {
+      expect(normalizeInvalidValue(temporal, invalidTemporal).ok).toBe(false);
+    }
+
     const orientation = getFieldDefinition('technical.orientation')!;
     expect(
       normalizeValueInput(orientation, {
@@ -1961,6 +2115,7 @@ describe('request normalization and selection', () => {
         items: 'A',
       }).ok
     ).toBe(false);
+    expect(normalizeInvalidValue(author, new Array(2)).ok).toBe(false);
 
     const booleanDefinition: FieldDefinition = {
       id: 'synthetic.boolean',
@@ -2045,6 +2200,13 @@ describe('request normalization and selection', () => {
         values: [8, '8'],
       }).ok
     ).toBe(false);
+    expect(
+      normalizeInvalidValue(bitsPerChannel, {
+        kind: 'integer-list',
+        values: new Array(2),
+      }).ok
+    ).toBe(false);
+    expect(normalizeInvalidValue(bitsPerChannel, new Array(2)).ok).toBe(false);
 
     expect(
       typedValuesEqual(
