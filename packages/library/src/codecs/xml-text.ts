@@ -35,6 +35,25 @@ export function isXmlNameCodePoint(codePoint: number): boolean {
   );
 }
 
+export function isXmlNcName(value: string): boolean {
+  if (value.length === 0) {
+    return false;
+  }
+  const first = value.codePointAt(0)!;
+  if (first === 0x3a || !isXmlNameStartCodePoint(first)) {
+    return false;
+  }
+  let index = first > 0xff_ff ? 2 : 1;
+  while (index < value.length) {
+    const codePoint = value.codePointAt(index)!;
+    if (codePoint === 0x3a || !isXmlNameCodePoint(codePoint)) {
+      return false;
+    }
+    index += codePoint > 0xff_ff ? 2 : 1;
+  }
+  return true;
+}
+
 export function readXmlName(
   text: string,
   start: number

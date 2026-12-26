@@ -477,6 +477,22 @@ describe('XML enums and lossless ranges', () => {
     expect(escapeXmlAttribute('a"b&c') === 'a&quot;b&amp;c').toBe(true);
   });
 
+  test('rejects qualified names whose local part starts with a non-NameStartChar', () => {
+    for (const malformed of [
+      '<a:r xmlns:a="urn:a"><a:1/></a:r>',
+      '<a:r xmlns:a="urn:a"><a:-x/></a:r>',
+      '<a:r xmlns:a="urn:a"><a:.x/></a:r>',
+      '<r xmlns:a="urn:a" a:1="x"/>',
+      '<r xmlns:a="urn:a" a:-x="x"/>',
+      '<r xmlns:a="urn:a" a:.x="x"/>',
+    ]) {
+      expect(parseXml(encoder.encode(malformed))).toMatchObject({
+        ok: false,
+        error: {code: 'XML_INVALID'},
+      });
+    }
+  });
+
   test('rejects named entities inherited from the object prototype', () => {
     for (const entity of [
       'toString',

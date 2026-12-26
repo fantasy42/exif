@@ -19,6 +19,7 @@ import {
   containsInvalidXmlCharacter,
   decodeXmlAttribute,
   decodeXmlText,
+  isXmlNcName,
   readXmlName,
 } from './xml-text.ts';
 import {
@@ -58,6 +59,12 @@ function resolveQName(
     );
   }
   if (colon === -1) {
+    if (!isXmlNcName(qname)) {
+      return errorResult(
+        'XML_INVALID',
+        `Qualified name "${qname}" is malformed.`
+      );
+    }
     return ok({
       localName: qname,
       namespaceUri: isAttribute ? '' : (scope.get('') ?? ''),
@@ -71,6 +78,12 @@ function resolveQName(
   }
   const prefix = qname.slice(0, colon);
   const localName = qname.slice(colon + 1);
+  if (!isXmlNcName(prefix) || !isXmlNcName(localName)) {
+    return errorResult(
+      'XML_INVALID',
+      `Qualified name "${qname}" is malformed.`
+    );
+  }
   const namespaceUri =
     prefix === 'xml'
       ? XML_NAMESPACE
