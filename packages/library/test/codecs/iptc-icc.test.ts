@@ -1,4 +1,11 @@
 import {describe, expect, test} from 'vite-plus/test';
+
+import {
+  JPEG_ICC_PROFILE_HEADER,
+  parseIccProfile,
+  parseJpegIccChunk,
+  reassembleJpegIccChunks,
+} from '../../src/codecs/icc.ts';
 import {
   IPTC_CODED_CHARACTER_SET_UTF8,
   PHOTOSHOP_THUMBNAIL_RESOURCE_ID,
@@ -11,12 +18,7 @@ import {
   serializePhotoshopIrb,
   withIptcUtf8Declaration,
 } from '../../src/codecs/iptc-photoshop.ts';
-import {
-  JPEG_ICC_PROFILE_HEADER,
-  parseIccProfile,
-  parseJpegIccChunk,
-  reassembleJpegIccChunks,
-} from '../../src/codecs/icc.ts';
+import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
 import {encodeUtf16} from '../../src/core/values.ts';
 
 const asciiEncoder = new TextEncoder();
@@ -48,6 +50,9 @@ describe('IPTC-IIM and Photoshop resources', () => {
       ok: true,
       value: {kind: 'text', text: '你好'},
     });
+    expect(decodeIptcText(parsed.value, Uint8Array.of(0xc3, 0x28)).ok).toBe(
+      false
+    );
     const noDeclaration = serializeIptcIim([
       {record: 2, dataset: 120, data: Uint8Array.of(0xc3, 0xa9)},
     ]);
@@ -56,9 +61,46 @@ describe('IPTC-IIM and Photoshop resources', () => {
       const noDeclChunks = parseIptcIim(noDeclaration.value);
       expect(noDeclChunks.ok).toBe(true);
       if (noDeclChunks.ok) {
+        expect(iptcCodedCharacterSet(noDeclChunks.value)).toBe('iso646');
         expect(
           decodeIptcText(noDeclChunks.value, noDeclChunks.value[0]!.data).ok
         ).toBe(false);
+        expect(
+          decodeIptcText(noDeclChunks.value, asciiEncoder.encode('plain'))
+        ).toEqual({
+          ok: true,
+          value: {kind: 'text', text: 'plain'},
+        });
+      }
+    }
+    const replacedDeclaration = withIptcUtf8Declaration([
+      {record: 1, dataset: 90, data: Uint8Array.of(0x1b, 0x24, 0x42)},
+      {record: 2, dataset: 120, data: asciiEncoder.encode('caption')},
+    ]);
+    expect(replacedDeclaration).toHaveLength(2);
+    expect(
+      replacedDeclaration.filter(
+        (dataset) => dataset.record === 1 && dataset.dataset === 90
+      )
+    ).toEqual([
+      {
+        record: 1,
+        dataset: 90,
+        data: IPTC_CODED_CHARACTER_SET_UTF8,
+      },
+    ]);
+    expect(replacedDeclaration[1]).toEqual({
+      record: 2,
+      dataset: 120,
+      data: asciiEncoder.encode('caption'),
+    });
+    const replacedSerialized = serializeIptcIim(replacedDeclaration);
+    expect(replacedSerialized.ok).toBe(true);
+    if (replacedSerialized.ok) {
+      const replacedParsed = parseIptcIim(replacedSerialized.value);
+      expect(replacedParsed.ok).toBe(true);
+      if (replacedParsed.ok) {
+        expect(iptcCodedCharacterSet(replacedParsed.value)).toBe('utf8');
       }
     }
   });
@@ -78,6 +120,62 @@ describe('IPTC-IIM and Photoshop resources', () => {
       expect(parsed.value[0]!.data).toEqual(data);
       expect(parsed.value[0]!.offset).toBe(0);
     }
+    for (const lengthBytes of [1, 2, 3, 4]) {
+      const input = new Uint8Array(6 + lengthBytes);
+      input.set([0x1c, 2, 120, 0x80, lengthBytes], 0);
+      input[4 + lengthBytes] = 1;
+      input[5 + lengthBytes] = 0x41;
+      const extended = parseIptcIim(input);
+      expect(extended.ok).toBe(true);
+      if (extended.ok) {
+        expect(extended.value).toHaveLength(1);
+        expect(extended.value[0]!.data).toEqual(Uint8Array.of(0x41));
+      }
+    }
+    const standardBoundary = new Uint8Array(0x7f_ff).fill(0x42);
+    const standard = serializeIptcIim([
+      {record: 2, dataset: 120, data: standardBoundary},
+    ]);
+    expect(standard.ok).toBe(true);
+    if (standard.ok) {
+      expect(Array.from(standard.value.subarray(3, 5))).toEqual([0x7f, 0xff]);
+    }
+    const extendedBoundary = new Uint8Array(0x80_00).fill(0x42);
+    const extended = serializeIptcIim([
+      {record: 2, dataset: 120, data: extendedBoundary},
+    ]);
+    expect(extended.ok).toBe(true);
+    if (extended.ok) {
+      expect(Array.from(extended.value.subarray(3, 7))).toEqual([
+        0x80, 2, 0x80, 0x00,
+      ]);
+      const roundTripped = parseIptcIim(extended.value);
+      expect(roundTripped.ok).toBe(true);
+      if (roundTripped.ok) {
+        expect(roundTripped.value[0]!.data).toEqual(extendedBoundary);
+      }
+    }
+    for (const [size, lengthBytes, payloadByte] of [
+      [0x1_00_00, 3, 0x43],
+      [0x1_00_00_00, 4, 0x44],
+    ] as const) {
+      const large = new Uint8Array(size).fill(payloadByte);
+      const largeSerialized = serializeIptcIim([
+        {record: 2, dataset: 120, data: large},
+      ]);
+      expect(largeSerialized.ok).toBe(true);
+      if (largeSerialized.ok) {
+        expect(largeSerialized.value[3]).toBe(0x80);
+        expect(largeSerialized.value[4]).toBe(lengthBytes);
+        const largeParsed = parseIptcIim(largeSerialized.value);
+        expect(largeParsed.ok).toBe(true);
+        if (largeParsed.ok) {
+          expect(largeParsed.value[0]!.data.byteLength).toBe(size);
+          expect(largeParsed.value[0]!.data[0]).toBe(payloadByte);
+          expect(largeParsed.value[0]!.data[size - 1]).toBe(payloadByte);
+        }
+      }
+    }
   });
 
   test('rejects malformed markers, lengths and unsupported charset declarations', () => {
@@ -88,6 +186,27 @@ describe('IPTC-IIM and Photoshop resources', () => {
     expect(
       parseIptcIim(Uint8Array.of(0x1c, 2, 120, 0x80, 0, 0, 0, 0, 0)).ok
     ).toBe(false);
+    expect(
+      parseIptcIim(Uint8Array.of(0x1c, 2, 120, 0x80, 5, 0, 0, 0, 1, 0x41)).ok
+    ).toBe(false);
+    expect(parseIptcIim(Uint8Array.of(0x1c, 2, 120, 0x80, 2, 0x01)).ok).toBe(
+      false
+    );
+    expect(
+      parseIptcIim(Uint8Array.of(0x1c, 2, 120, 0x80, 2, 0, 16, 0x41)).ok
+    ).toBe(false);
+    expect(
+      parseIptcIim(Uint8Array.of(0x1c, 2, 120, 0x80, 4, 0xff, 0xff, 0xff, 0xff))
+        .ok
+    ).toBe(false);
+    const overLimit = parseIptcIim(
+      Uint8Array.of(0x1c, 2, 120, 0x80, 1, 5, 1, 2, 3, 4, 5),
+      {...DEFAULT_LIMITS, maxSingleDecodedValueBytes: 4}
+    );
+    expect(overLimit.ok).toBe(false);
+    if (!overLimit.ok) {
+      expect(overLimit.error.code).toBe('LIMIT_EXCEEDED');
+    }
     const badCharsetBytes = serializeIptcIim([
       {record: 1, dataset: 90, data: Uint8Array.of(0x1b, 0x24, 0x42)},
       {record: 2, dataset: 120, data: asciiEncoder.encode('x')},
@@ -118,6 +237,7 @@ describe('IPTC-IIM and Photoshop resources', () => {
         name: '',
         data: new Uint8Array(20).fill(7),
       },
+      {id: 0x12_34, name: 'Vendor', data: Uint8Array.of(9, 8, 7, 6, 5)},
     ];
     const serialized = serializePhotoshopIrb(resources);
     expect(serialized.ok).toBe(true);
@@ -133,8 +253,21 @@ describe('IPTC-IIM and Photoshop resources', () => {
       ).toEqual([
         [0x04_04, 'IPTC'],
         [PHOTOSHOP_THUMBNAIL_RESOURCE_ID, ''],
+        [0x12_34, 'Vendor'],
       ]);
       expect(parsed.value[0]!.data).toEqual(Uint8Array.of(1, 2, 3));
+      expect(parsed.value[2]!.data).toEqual(Uint8Array.of(9, 8, 7, 6, 5));
+      const reserialized = serializePhotoshopIrb(
+        parsed.value.map((resource) => ({
+          id: resource.id,
+          name: resource.name,
+          data: resource.data,
+        }))
+      );
+      expect(reserialized.ok).toBe(true);
+      if (reserialized.ok) {
+        expect(reserialized.value).toEqual(serialized.value);
+      }
     }
     const sliced = serialized.value.slice(0, serialized.value.byteLength - 2);
     expect(parsePhotoshopIrb(sliced).ok).toBe(false);

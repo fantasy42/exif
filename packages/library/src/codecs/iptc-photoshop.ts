@@ -1,6 +1,7 @@
+import type {Limits, Result, TextValue} from '../core/model.ts';
+
 import {DEFAULT_LIMITS} from '../core/limits.ts';
 import {errorResult, ok} from '../core/result.ts';
-import type {Limits, Result, TextValue} from '../core/model.ts';
 import {decodeAscii, decodeUtf8, encodeUtf8} from '../core/values.ts';
 
 export const PHOTOSHOP_APP13_HEADER = 'Photoshop 3.0\u0000';
