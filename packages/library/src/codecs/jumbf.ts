@@ -1,14 +1,12 @@
 import type {LimitBudget} from '../core/limits.ts';
 import type {Limits, Result} from '../core/model.ts';
+export type {DecodedCbor, DecodedCborSimple, DecodedCborTag} from './cbor.ts';
 import type {DecodedCbor} from './cbor.ts';
 
 import {isUint8Array} from '../core/bytes.ts';
 import {DEFAULT_LIMITS, createBudget} from '../core/limits.ts';
 import {errorResult, ok} from '../core/result.ts';
-
 import {decodeCborWithBudget} from './cbor.ts';
-
-export type {DecodedCbor, DecodedCborSimple, DecodedCborTag} from './cbor.ts';
 export {decodeCbor} from './cbor.ts';
 
 function isDecodedMap(value: unknown): value is Map<DecodedCbor, DecodedCbor> {
