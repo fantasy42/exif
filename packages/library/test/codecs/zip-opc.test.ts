@@ -1,22 +1,26 @@
 import {describe, expect, test} from 'vite-plus/test';
 
 import {
+  CONTENT_TYPES_NAMESPACE,
+  checkOpcPartNames,
+  contentTypeForPart,
+  editOpcXmlAttribute,
+  mapLogicalPartNameToZipName,
+  mapOpcPartNamesToZipNames,
+  mapZipNameToLogicalPartName,
+  parseContentTypes,
+  parseRelationships,
+  RELATIONSHIPS_NAMESPACE,
+  relationshipsPartNameFor,
+  traverseOpcRelationships,
+} from '../../src/codecs/opc.ts';
+import {
   buildZip,
   crc32,
   parseZip,
   readZipEntry,
   rewriteZipEntries,
 } from '../../src/codecs/zip.ts';
-import {
-  CONTENT_TYPES_NAMESPACE,
-  contentTypeForPart,
-  checkOpcPartNames,
-  mapLogicalPartNameToZipName,
-  mapZipNameToLogicalPartName,
-  parseContentTypes,
-  parseRelationships,
-  RELATIONSHIPS_NAMESPACE,
-} from '../../src/codecs/opc.ts';
 import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
 import {encodeUtf8} from '../../src/core/values.ts';
 
@@ -610,20 +614,38 @@ describe('OPC names, content types and relationships', () => {
     expect(mapZipNameToLogicalPartName('/absolute.xml').ok).toBe(false);
   });
 
-  test('rejects case, normalization and mapping collisions', () => {
+  test('rejects duplicate, case, normalization, derivation and mapping collisions', () => {
+    const collision = {
+      ok: false,
+      error: {code: 'OPC_PART_NAME_COLLISION'},
+    };
     expect(
       checkOpcPartNames(['/word/document.xml', '/docProps/core.xml']).ok
     ).toBe(true);
     expect(
       checkOpcPartNames(['/word/document.xml', '/Word/Document.xml'])
-    ).toMatchObject({
-      ok: false,
-      error: {code: 'OPC_PART_NAME_COLLISION'},
+    ).toMatchObject(collision);
+    expect(checkOpcPartNames(['/ma/é.xml', '/ma/e\u0301.xml'])).toMatchObject(
+      collision
+    );
+    expect(checkOpcPartNames(['/a.xml', '/a.xml'])).toMatchObject(collision);
+    expect(checkOpcPartNames(['/a', '/a/b'])).toMatchObject(collision);
+    expect(checkOpcPartNames(['/é', '/e\u0301/a'])).toMatchObject(collision);
+    expect(checkOpcPartNames(['/ma/ß.xml', '/ma/ss.xml'])).toMatchObject(
+      collision
+    );
+    expect(checkOpcPartNames(['/ma/é.xml', '/ma/%C3%A9.xml'])).toMatchObject(
+      collision
+    );
+    expect(checkOpcPartNames(['/a', '/ab/c']).ok).toBe(true);
+    expect(checkOpcPartNames(['/ma/ı.xml', '/ma/i.xml']).ok).toBe(true);
+    expect(
+      mapOpcPartNamesToZipNames(['/word/document.xml', '/ma/你好.xml'])
+    ).toEqual({
+      ok: true,
+      value: ['word/document.xml', 'ma/%E4%BD%A0%E5%A5%BD.xml'],
     });
-    expect(checkOpcPartNames(['/ma/é.xml', '/ma/e\u0301.xml'])).toMatchObject({
-      ok: false,
-      error: {code: 'OPC_PART_NAME_COLLISION'},
-    });
+    expect(mapOpcPartNamesToZipNames(['/a', '/a/b'])).toMatchObject(collision);
   });
 
   test('resolves content types by override and default extension', () => {
@@ -658,7 +680,7 @@ describe('OPC names, content types and relationships', () => {
 
   test('resolves Internal targets, accepts External targets and rejects escapes', () => {
     const xml = encoder.encode(
-      `<Relationships xmlns="${RELATIONSHIPS_NAMESPACE}"><Relationship Id="rId1" Type="urn:style" Target="styles.xml"/><Relationship Id="rId2" Type="urn:core" Target="../docProps/core.xml"/><Relationship Id="rId3" Type="urn:image" Target="/media/image.png"/><Relationship Id="rId4" Type="urn:link" Target="https://example.invalid/a" TargetMode="External"/><Relationship Id="rId5" Type="urn:dot" Target="./sub/../styles.xml"/></Relationships>`
+      `<Relationships xmlns="${RELATIONSHIPS_NAMESPACE}"><Relationship Id="rId1" Type="urn:style" Target="styles.xml"/><Relationship Id="rId2" Type="urn:core" Target="../docProps/core.xml"/><Relationship Id="rId3" Type="urn:image" Target="/media/image.png"/><Relationship Id="rId4" Type="urn:link" Target="https://example.invalid/a" TargetMode="External"/><Relationship Id="rId5" Type="urn:dot" Target="./sub/../styles.xml"/><Relationship Id="rId6" Type="urn:unicode" Target="%E4%BD%A0%E5%A5%BD.xml"/><Relationship Id="rId7" Type="urn:encoded" Target="%25E4%25BD%25A0%25E5%25A5%25BD.xml"/></Relationships>`
     );
     const parsed = parseRelationships(xml, '/word/document.xml');
     expect(parsed.ok).toBe(true);
@@ -675,6 +697,8 @@ describe('OPC names, content types and relationships', () => {
         ['rId3', false, '/media/image.png'],
         ['rId4', true, undefined],
         ['rId5', false, '/word/styles.xml'],
+        ['rId6', false, '/word/你好.xml'],
+        ['rId7', false, '/word/%E4%BD%A0%E5%A5%BD.xml'],
       ]);
       expect(parsed.value[3]!.target).toBe('https://example.invalid/a');
     }
@@ -698,5 +722,203 @@ describe('OPC names, content types and relationships', () => {
       ).ok
     ).toBe(false);
     expect(encodeUtf8('x').byteLength).toBe(1);
+  });
+
+  test('edits one relationship attribute in place and reports it', () => {
+    const source = encoder.encode(
+      `<Relationships xmlns="${RELATIONSHIPS_NAMESPACE}">\r\n  <Relationship Id="rId1" Type="urn:style" Target="styles.xml"/>\r\n  <Relationship Id="rId2" Type="urn:doc" Target="document.xml"/>\r\n</Relationships>`
+    );
+    const edited = editOpcXmlAttribute(source, {
+      element: 'Relationship',
+      match: {Id: 'rId2'},
+      attribute: 'Target',
+      value: 'renamed.xml',
+    });
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) {
+      return;
+    }
+    expect(edited.value.report).toEqual({
+      part: 'relationships',
+      element: 'Relationship',
+      identity: {Id: 'rId2'},
+      attribute: 'Target',
+      previousValue: 'document.xml',
+      value: 'renamed.xml',
+    });
+    expect(decoder.decode(edited.value.bytes)).toBe(
+      `<Relationships xmlns="${RELATIONSHIPS_NAMESPACE}">\r\n  <Relationship Id="rId1" Type="urn:style" Target="styles.xml"/>\r\n  <Relationship Id="rId2" Type="urn:doc" Target="renamed.xml"/>\r\n</Relationships>`
+    );
+    const reparsed = parseRelationships(
+      edited.value.bytes,
+      '/word/document.xml'
+    );
+    expect(reparsed.ok).toBe(true);
+    if (reparsed.ok) {
+      expect(
+        reparsed.value.map((relationship) => [
+          relationship.id,
+          relationship.resolvedTarget,
+        ])
+      ).toEqual([
+        ['rId1', '/word/styles.xml'],
+        ['rId2', '/word/renamed.xml'],
+      ]);
+    }
+    const unchanged = editOpcXmlAttribute(edited.value.bytes, {
+      element: 'Relationship',
+      match: {Id: 'rId2'},
+      attribute: 'Target',
+      value: 'renamed.xml',
+    });
+    expect(unchanged.ok).toBe(true);
+    if (unchanged.ok) {
+      expect(unchanged.value.report).toBeNull();
+      expect(unchanged.value.bytes).toEqual(edited.value.bytes);
+    }
+    expect(
+      editOpcXmlAttribute(source, {
+        element: 'Relationship',
+        match: {Id: 'missing'},
+        attribute: 'Target',
+        value: 'x.xml',
+      })
+    ).toMatchObject({ok: false, error: {code: 'OPC_EDIT_INVALID'}});
+    const escaped = editOpcXmlAttribute(source, {
+      element: 'Relationship',
+      match: {Id: 'rId1'},
+      attribute: 'Target',
+      value: 'media/a&b.xml',
+    });
+    expect(escaped.ok).toBe(true);
+    if (escaped.ok) {
+      expect(decoder.decode(escaped.value.bytes)).toContain(
+        'Target="media/a&amp;b.xml"'
+      );
+      const escapedParsed = parseRelationships(
+        escaped.value.bytes,
+        '/word/document.xml'
+      );
+      expect(escapedParsed.ok && escapedParsed.value[0]!.resolvedTarget).toBe(
+        '/word/media/a&b.xml'
+      );
+    }
+  });
+
+  test('edits one content-type attribute in place and reports it', () => {
+    const source = encoder.encode(
+      `<Types xmlns="${CONTENT_TYPES_NAMESPACE}">\n  <Default Extension="xml" ContentType="application/xml"/>\n  <Override PartName="/word/document.xml" ContentType="application/vnd.example.document"/>\n  <Override PartName="/docProps/core.xml" ContentType="application/vnd.example.core"/>\n</Types>`
+    );
+    const edited = editOpcXmlAttribute(source, {
+      element: 'Override',
+      match: {PartName: '/docProps/core.xml'},
+      attribute: 'ContentType',
+      value: 'application/vnd.example.updated',
+    });
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) {
+      return;
+    }
+    expect(edited.value.report).toEqual({
+      part: 'content-types',
+      element: 'Override',
+      identity: {PartName: '/docProps/core.xml'},
+      attribute: 'ContentType',
+      previousValue: 'application/vnd.example.core',
+      value: 'application/vnd.example.updated',
+    });
+    expect(decoder.decode(edited.value.bytes)).toBe(
+      `<Types xmlns="${CONTENT_TYPES_NAMESPACE}">\n  <Default Extension="xml" ContentType="application/xml"/>\n  <Override PartName="/word/document.xml" ContentType="application/vnd.example.document"/>\n  <Override PartName="/docProps/core.xml" ContentType="application/vnd.example.updated"/>\n</Types>`
+    );
+    const parsed = parseContentTypes(edited.value.bytes);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(contentTypeForPart(parsed.value, '/docProps/core.xml')).toBe(
+        'application/vnd.example.updated'
+      );
+      expect(contentTypeForPart(parsed.value, '/word/document.xml')).toBe(
+        'application/vnd.example.document'
+      );
+      expect(contentTypeForPart(parsed.value, '/word/styles.xml')).toBe(
+        'application/xml'
+      );
+    }
+  });
+
+  test('traverses relationship cycles once and never reads External targets', () => {
+    const parts = new Map<string, Uint8Array>([
+      [
+        '/_rels/.rels',
+        encoder.encode(
+          `<Relationships xmlns="${RELATIONSHIPS_NAMESPACE}"><Relationship Id="rootDocument" Type="urn:officeDocument" Target="word/document.xml"/><Relationship Id="rootLink" Type="urn:link" Target="https://example.invalid/a" TargetMode="External"/></Relationships>`
+        ),
+      ],
+      [
+        '/word/_rels/document.xml.rels',
+        encoder.encode(
+          `<Relationships xmlns="${RELATIONSHIPS_NAMESPACE}"><Relationship Id="documentStyles" Type="urn:styles" Target="styles.xml"/><Relationship Id="documentSelf" Type="urn:self" Target="document.xml"/></Relationships>`
+        ),
+      ],
+      [
+        '/word/_rels/styles.xml.rels',
+        encoder.encode(
+          `<Relationships xmlns="${RELATIONSHIPS_NAMESPACE}"><Relationship Id="stylesDocument" Type="urn:document" Target="document.xml"/></Relationships>`
+        ),
+      ],
+    ]);
+    const requested: Array<string> = [];
+    const traversal = traverseOpcRelationships((logicalPartName) => {
+      requested.push(logicalPartName);
+      return {ok: true, value: parts.get(logicalPartName)};
+    });
+    expect(traversal.ok).toBe(true);
+    if (!traversal.ok) {
+      return;
+    }
+    expect(requested).toEqual([
+      '/_rels/.rels',
+      '/word/_rels/document.xml.rels',
+      '/word/_rels/styles.xml.rels',
+    ]);
+    expect(traversal.value.visitedParts).toEqual([
+      '/',
+      '/word/document.xml',
+      '/word/styles.xml',
+    ]);
+    expect(
+      traversal.value.relationships.map((relationship) => [
+        relationship.id,
+        relationship.external,
+        relationship.resolvedTarget,
+      ])
+    ).toEqual([
+      ['rootDocument', false, '/word/document.xml'],
+      ['rootLink', true, undefined],
+      ['documentStyles', false, '/word/styles.xml'],
+      ['documentSelf', false, '/word/document.xml'],
+      ['stylesDocument', false, '/word/document.xml'],
+    ]);
+    expect(relationshipsPartNameFor('/')).toEqual({
+      ok: true,
+      value: '/_rels/.rels',
+    });
+    expect(relationshipsPartNameFor('/word/document.xml')).toEqual({
+      ok: true,
+      value: '/word/_rels/document.xml.rels',
+    });
+    expect(relationshipsPartNameFor('/document.xml')).toEqual({
+      ok: true,
+      value: '/_rels/document.xml.rels',
+    });
+    expect(
+      traverseOpcRelationships(
+        (logicalPartName) => {
+          requested.push(logicalPartName);
+          return {ok: true, value: parts.get(logicalPartName)};
+        },
+        '/',
+        {...DEFAULT_LIMITS, maxContainerEntries: 1}
+      )
+    ).toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
   });
 });

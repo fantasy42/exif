@@ -1,9 +1,32 @@
+import type {Limits, Result} from '../core/model.ts';
+import type {XmlElement} from './xml-types.ts';
+
+import {
+  DEFAULT_LIMITS,
+  consumeCollectionItem,
+  consumeEntry,
+  createBudget,
+} from '../core/limits.ts';
 import {errorResult, ok} from '../core/result.ts';
-import type {Result} from '../core/model.ts';
-import {decodeUtf8} from '../core/values.ts';
-import {DEFAULT_LIMITS} from '../core/limits.ts';
-import type {Limits} from '../core/model.ts';
-import {parseXml, xmlTextContent} from './xml.ts';
+import {
+  mapLogicalPartNameToZipName,
+  mapZipNameToLogicalPartName,
+  parsePercentSegment,
+} from './opc-names.ts';
+import {
+  escapeXmlAttribute,
+  parseXml,
+  replaceXmlStringRange,
+  xmlTextContent,
+} from './xml.ts';
+
+export {
+  checkOpcPartNames,
+  foldOpcCase,
+  mapLogicalPartNameToZipName,
+  mapOpcPartNamesToZipNames,
+  mapZipNameToLogicalPartName,
+} from './opc-names.ts';
 
 export const CONTENT_TYPES_NAMESPACE =
   'http://schemas.openxmlformats.org/package/2006/content-types';
@@ -12,228 +35,6 @@ export const RELATIONSHIPS_NAMESPACE =
 export const OPC_RELATIONSHIPS_CONTENT_TYPE =
   'application/vnd.openxmlformats-package.relationships+xml';
 export const OPC_CONTENT_TYPES_PART = '[Content_Types].xml';
-
-const UTF8_ENCODER = new TextEncoder();
-const ASCII_HEX = '0123456789ABCDEF';
-
-function percentEncodeByte(byte: number): string {
-  return `%${ASCII_HEX[byte >>> 4]}${ASCII_HEX[byte & 0x0f]}`;
-}
-
-function parsePercentSegment(
-  segment: string,
-  allowRawNonAscii = false
-): Result<string> {
-  const bytes: Array<number> = [];
-  for (let index = 0; index < segment.length; index += 1) {
-    const code = segment.charCodeAt(index);
-    if (code > 0x7f && !allowRawNonAscii) {
-      return errorResult(
-        'OPC_PART_NAME_INVALID',
-        'A ZIP item name contains a non-ASCII character; it must be percent-encoded.'
-      );
-    }
-    if (code > 0x7f) {
-      const codePoint = segment.codePointAt(index)!;
-      for (const byte of UTF8_ENCODER.encode(String.fromCodePoint(codePoint))) {
-        bytes.push(byte);
-      }
-      if (codePoint > 0xff_ff) {
-        index += 1;
-      }
-      continue;
-    }
-    if (segment[index] === '%') {
-      if (index + 2 >= segment.length) {
-        return errorResult(
-          'OPC_PART_NAME_INVALID',
-          'A percent escape is truncated.'
-        );
-      }
-      const hex = segment.slice(index + 1, index + 3);
-      if (!/^[0-9a-fA-F]{2}$/.test(hex)) {
-        return errorResult(
-          'OPC_PART_NAME_INVALID',
-          'A percent escape is malformed.'
-        );
-      }
-      bytes.push(Number.parseInt(hex, 16));
-      index += 2;
-    } else {
-      bytes.push(code);
-    }
-  }
-  const decoded = decodeUtf8(Uint8Array.from(bytes));
-  if (!decoded.ok) {
-    return errorResult(
-      'OPC_PART_NAME_INVALID',
-      'Percent-decoded part-name bytes are not valid UTF-8.'
-    );
-  }
-  if (decoded.value.includes('/') || decoded.value.includes('\\')) {
-    return errorResult(
-      'OPC_PART_NAME_INVALID',
-      'An encoded slash or backslash is not allowed inside a part-name segment.'
-    );
-  }
-  return ok(decoded.value);
-}
-
-export function mapLogicalPartNameToZipName(
-  logicalPartName: string
-): Result<string> {
-  if (
-    !logicalPartName.startsWith('/') ||
-    logicalPartName.includes('?') ||
-    logicalPartName.includes('#') ||
-    logicalPartName.includes('\\') ||
-    logicalPartName.includes('\u0000')
-  ) {
-    return errorResult(
-      'OPC_PART_NAME_INVALID',
-      'A logical part name must start with "/" and contain no query, fragment, backslash or NUL.'
-    );
-  }
-  const segments = logicalPartName.slice(1).split('/');
-  if (segments.some((segment) => segment.length === 0)) {
-    return errorResult(
-      'OPC_PART_NAME_INVALID',
-      'A logical part name cannot contain an empty segment.'
-    );
-  }
-  const encodedSegments: Array<string> = [];
-  for (const segment of segments) {
-    const decoded = parsePercentSegment(segment, true);
-    if (!decoded.ok) {
-      return decoded;
-    }
-    if (
-      segment === '.' ||
-      segment === '..' ||
-      decoded.value === '.' ||
-      decoded.value === '..'
-    ) {
-      return errorResult(
-        'OPC_PART_NAME_INVALID',
-        'A logical part name cannot contain dot segments.'
-      );
-    }
-    let encoded = '';
-    for (const character of segment) {
-      const codePoint = character.codePointAt(0)!;
-      if (codePoint <= 0x7f) {
-        encoded += character;
-      } else {
-        for (const byte of UTF8_ENCODER.encode(character)) {
-          encoded += percentEncodeByte(byte);
-        }
-      }
-    }
-    encodedSegments.push(encoded);
-  }
-  const result = encodedSegments.join('/');
-  for (let index = 0; index < result.length; index += 1) {
-    if (result.charCodeAt(index) > 0x7f) {
-      return errorResult(
-        'OPC_PART_NAME_INVALID',
-        'Mapped ZIP item name is not ASCII.'
-      );
-    }
-  }
-  return ok(result);
-}
-
-export function mapZipNameToLogicalPartName(zipName: string): Result<string> {
-  if (
-    zipName.length === 0 ||
-    zipName.startsWith('/') ||
-    zipName.includes('\\') ||
-    zipName.includes('\u0000')
-  ) {
-    return errorResult(
-      'OPC_PART_NAME_INVALID',
-      'ZIP item name is not a relative URI item name.'
-    );
-  }
-  const segments = zipName.split('/');
-  if (segments.some((segment) => segment.length === 0)) {
-    return errorResult(
-      'OPC_PART_NAME_INVALID',
-      'ZIP item name contains an empty segment.'
-    );
-  }
-  const decodedSegments: Array<string> = [];
-  for (const segment of segments) {
-    const decoded = parsePercentSegment(segment);
-    if (!decoded.ok) {
-      return decoded;
-    }
-    if (
-      segment === '.' ||
-      segment === '..' ||
-      decoded.value === '.' ||
-      decoded.value === '..'
-    ) {
-      return errorResult(
-        'OPC_PART_NAME_INVALID',
-        'ZIP item name contains a dot segment.'
-      );
-    }
-    decodedSegments.push(decoded.value);
-  }
-  return ok(`/${decodedSegments.join('/')}`);
-}
-
-function collisionKeys(partName: string): Array<string> {
-  const keys = new Set<string>();
-  const add = (value: string): void => {
-    keys.add(value);
-    keys.add(value.normalize('NFC'));
-    keys.add(value.normalize('NFD'));
-  };
-  add(partName.toLowerCase());
-  const mapped = mapLogicalPartNameToZipName(partName);
-  if (mapped.ok) {
-    add(mapped.value.toLowerCase());
-  }
-  const decodedSegments: Array<string> = [];
-  let decodedOk = true;
-  for (const segment of partName.slice(1).split('/')) {
-    const decoded = parsePercentSegment(segment, true);
-    if (!decoded.ok) {
-      decodedOk = false;
-      break;
-    }
-    decodedSegments.push(decoded.value);
-  }
-  if (decodedOk) {
-    add(`/${decodedSegments.join('/')}`.toLowerCase());
-  }
-  return [...keys];
-}
-
-export function checkOpcPartNames(
-  partNames: ReadonlyArray<string>
-): Result<void> {
-  const seen = new Map<string, string>();
-  for (const partName of partNames) {
-    const mapped = mapLogicalPartNameToZipName(partName);
-    if (!mapped.ok) {
-      return mapped;
-    }
-    for (const key of collisionKeys(partName)) {
-      const existing = seen.get(key);
-      if (existing !== undefined && existing !== partName) {
-        return errorResult(
-          'OPC_PART_NAME_COLLISION',
-          `OPC part names "${existing}" and "${partName}" collide after case, normalization or ZIP mapping.`
-        );
-      }
-      seen.set(key, partName);
-    }
-  }
-  return ok(undefined);
-}
 
 export interface OpcContentTypes {
   defaults: Map<string, string>;
@@ -403,7 +204,7 @@ function resolveInternalTarget(
         'An encoded dot segment is ambiguous and is rejected.'
       );
     }
-    stack.push(segment);
+    stack.push(decoded.value);
   }
   if (stack.length === 0) {
     return errorResult(
@@ -496,6 +297,220 @@ export function parseRelationships(
     }
   }
   return ok(relationships);
+}
+
+export function relationshipsPartNameFor(sourcePart: string): Result<string> {
+  if (sourcePart === '/') {
+    return ok('/_rels/.rels');
+  }
+  const mapped = mapLogicalPartNameToZipName(sourcePart);
+  if (!mapped.ok) {
+    return mapped;
+  }
+  const slash = sourcePart.lastIndexOf('/');
+  if (slash < 0 || slash === sourcePart.length - 1) {
+    return errorResult(
+      'OPC_PART_NAME_INVALID',
+      'A relationship source part name must end with a segment.'
+    );
+  }
+  return ok(
+    `${sourcePart.slice(0, slash)}/_rels/${sourcePart.slice(slash + 1)}.rels`
+  );
+}
+
+export interface OpcRelationshipTraversal {
+  visitedParts: Array<string>;
+  relationships: Array<OpcRelationship>;
+}
+
+/**
+ * Reads the relationships of `startPart` and every Internal target reachable
+ * from them, once each. Cycles end through the visited set; External targets
+ * are reported without being read.
+ */
+export function traverseOpcRelationships(
+  readPart: (logicalPartName: string) => Result<Uint8Array | undefined>,
+  startPart = '/',
+  limits: Limits = DEFAULT_LIMITS
+): Result<OpcRelationshipTraversal> {
+  const budget = createBudget(limits);
+  const visited = new Set<string>();
+  const queue: Array<string> = [];
+  const relationships: Array<OpcRelationship> = [];
+  const visit = (partName: string): Result<void> => {
+    if (visited.has(partName)) {
+      return ok(undefined);
+    }
+    const entry = consumeEntry(budget);
+    if (!entry.ok) {
+      return entry;
+    }
+    visited.add(partName);
+    queue.push(partName);
+    return ok(undefined);
+  };
+  const start = visit(startPart);
+  if (!start.ok) {
+    return start;
+  }
+  for (let cursor = 0; cursor < queue.length; cursor += 1) {
+    const sourcePart = queue[cursor]!;
+    const relationshipsPart = relationshipsPartNameFor(sourcePart);
+    if (!relationshipsPart.ok) {
+      return relationshipsPart;
+    }
+    const bytes = readPart(relationshipsPart.value);
+    if (!bytes.ok) {
+      return bytes;
+    }
+    if (bytes.value === undefined) {
+      continue;
+    }
+    const parsed = parseRelationships(bytes.value, sourcePart, limits);
+    if (!parsed.ok) {
+      return parsed;
+    }
+    for (const relationship of parsed.value) {
+      const count = consumeCollectionItem(budget);
+      if (!count.ok) {
+        return count;
+      }
+      relationships.push(relationship);
+      if (!relationship.external && relationship.resolvedTarget !== undefined) {
+        const target = visit(relationship.resolvedTarget);
+        if (!target.ok) {
+          return target;
+        }
+      }
+    }
+  }
+  return ok({visitedParts: [...visited], relationships});
+}
+
+export type OpcXmlElementName = 'Default' | 'Override' | 'Relationship';
+
+export interface OpcXmlAttributeEdit {
+  element: OpcXmlElementName;
+  /** Unqualified attribute values that identify exactly one element. */
+  match: Readonly<Record<string, string>>;
+  /** Unqualified attribute whose value is replaced. */
+  attribute: string;
+  /** New decoded attribute value. */
+  value: string;
+}
+
+export interface OpcXmlAttributeChange {
+  part: 'content-types' | 'relationships';
+  element: OpcXmlElementName;
+  /** Matching attributes that identified the edited element. */
+  identity: Readonly<Record<string, string>>;
+  attribute: string;
+  previousValue: string;
+  value: string;
+}
+
+export interface OpcXmlEditResult {
+  bytes: Uint8Array;
+  /** Null when the attribute already had the requested value. */
+  report: OpcXmlAttributeChange | null;
+}
+
+function unqualifiedAttribute(
+  element: XmlElement,
+  localName: string
+): XmlElement['attributes'][number] | undefined {
+  return element.attributes.find(
+    (attribute) =>
+      attribute.namespaceUri === '' && attribute.localName === localName
+  );
+}
+
+/**
+ * Replaces one attribute value in a content-types or relationships part with a
+ * range edit and reports the single entry it changed. A value that is already
+ * present returns the input unchanged with no report.
+ */
+export function editOpcXmlAttribute(
+  bytes: Uint8Array,
+  edit: OpcXmlAttributeEdit,
+  limits: Limits = DEFAULT_LIMITS
+): Result<OpcXmlEditResult> {
+  const isRelationship = edit.element === 'Relationship';
+  const namespace = isRelationship
+    ? RELATIONSHIPS_NAMESPACE
+    : CONTENT_TYPES_NAMESPACE;
+  const rootName = isRelationship ? 'Relationships' : 'Types';
+  const parsed = parseXml(bytes, limits);
+  if (!parsed.ok) {
+    return parsed;
+  }
+  if (
+    parsed.value.root.namespaceUri !== namespace ||
+    parsed.value.root.localName !== rootName
+  ) {
+    return errorResult(
+      isRelationship
+        ? 'OPC_RELATIONSHIPS_INVALID'
+        : 'OPC_CONTENT_TYPES_INVALID',
+      `The OPC XML root element is not ${rootName}.`
+    );
+  }
+  const matchEntries = Object.entries(edit.match);
+  if (matchEntries.length === 0) {
+    return errorResult(
+      'OPC_EDIT_INVALID',
+      'An OPC XML attribute edit needs at least one identifying attribute.'
+    );
+  }
+  const matches = parsed.value.elements.filter(
+    (element) =>
+      element.namespaceUri === namespace &&
+      element.localName === edit.element &&
+      matchEntries.every(
+        ([localName, expected]) =>
+          unqualifiedAttribute(element, localName)?.value === expected
+      )
+  );
+  if (matches.length !== 1) {
+    return errorResult(
+      'OPC_EDIT_INVALID',
+      matches.length === 0
+        ? `No ${edit.element} element matches the requested attributes.`
+        : `${matches.length} ${edit.element} elements match the requested attributes.`
+    );
+  }
+  const element = matches[0]!;
+  const attribute = unqualifiedAttribute(element, edit.attribute);
+  if (attribute === undefined) {
+    return errorResult(
+      'OPC_EDIT_INVALID',
+      `${edit.element} has no "${edit.attribute}" attribute.`
+    );
+  }
+  if (attribute.value === edit.value) {
+    return ok({bytes, report: null});
+  }
+  const edited = replaceXmlStringRange(
+    parsed.value,
+    attribute.valueStart,
+    attribute.valueEnd,
+    escapeXmlAttribute(edit.value, attribute.quote)
+  );
+  if (!edited.ok) {
+    return edited;
+  }
+  return ok({
+    bytes: edited.value,
+    report: {
+      part: isRelationship ? 'relationships' : 'content-types',
+      element: edit.element,
+      identity: {...edit.match},
+      attribute: edit.attribute,
+      previousValue: attribute.value,
+      value: edit.value,
+    },
+  });
 }
 
 export {xmlTextContent};
