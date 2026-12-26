@@ -71,13 +71,22 @@ import {
   makeEditPlan,
   normalizeEditRequest,
   normalizeValueInput,
+  planFieldChange,
+  resolveInspectOptions,
+  resolvePlanOptions,
   selectOccurrences,
   typedValuesEqual,
 } from '../../src/core/planning.ts';
 import {makeOccurrenceId} from '../../src/core/ids.ts';
 import {LIBRARY_VERSION} from '../../src/version.ts';
 import {JPEG_SLICE_ADAPTER, buildSliceJpeg} from '../support/jpeg-slice.ts';
-import type {FieldView, Occurrence} from '../../src/core/model.ts';
+import type {
+  EditRequest,
+  FieldView,
+  Occurrence,
+  PlannedOperation,
+} from '../../src/core/model.ts';
+import type {FieldDefinition} from '../../src/core/registry.ts';
 
 function makeOccurrence(id: string): Occurrence {
   return {
@@ -90,6 +99,31 @@ function makeOccurrence(id: string): Occurrence {
     editable: true,
     deletable: true,
   };
+}
+
+function normalizeInvalidRequest(request: unknown) {
+  // @ts-expect-error Runtime-invalid requests must reach the validator.
+  return normalizeEditRequest(request);
+}
+
+function normalizeInvalidValue(definition: FieldDefinition, value: unknown) {
+  // @ts-expect-error Runtime-invalid values must reach the validator.
+  return normalizeValueInput(definition, value);
+}
+
+function resolveInvalidInspectOptions(options: unknown) {
+  // @ts-expect-error Runtime-invalid options must reach the resolver.
+  return resolveInspectOptions(options);
+}
+
+function resolveInvalidEditOptions(options: unknown) {
+  // @ts-expect-error Runtime-invalid options must reach the resolver.
+  return resolvePlanOptions('edit', options);
+}
+
+function resolveInvalidCleanOptions(options: unknown) {
+  // @ts-expect-error Runtime-invalid options must reach the resolver.
+  return resolvePlanOptions('clean', options);
 }
 
 describe('sha256 and canonical plan identity', () => {
@@ -1535,6 +1569,725 @@ describe('request normalization and selection', () => {
         {kind: 'text', text: 'A', lang: 'en'}
       )
     ).toBe(false);
+  });
+
+  test('normalizes selectors and proof removal and rejects malformed set values without mutating the caller', () => {
+    const onlyIds = ['a', 'b'];
+    const only = normalizeEditRequest({
+      changes: [
+        {
+          op: 'set',
+          field: 'camera.make',
+          value: 'Camera',
+          targets: {mode: 'only', occurrences: onlyIds},
+        },
+      ],
+    });
+    expect(only.ok).toBe(true);
+    if (!only.ok) {
+      return;
+    }
+    expect(only.value.changes[0]).toEqual({
+      op: 'set',
+      subject: 'root',
+      field: 'camera.make',
+      value: 'Camera',
+      targets: {mode: 'only', occurrences: ['a', 'b']},
+    });
+    onlyIds.push('mutated');
+    expect(only.value.changes[0]).toMatchObject({
+      targets: {mode: 'only', occurrences: ['a', 'b']},
+    });
+
+    const excludeIds = ['b'];
+    const except = normalizeEditRequest({
+      changes: [
+        {
+          op: 'delete',
+          field: 'camera.make',
+          targets: {mode: 'allExcept', exclude: excludeIds},
+        },
+      ],
+    });
+    expect(except.ok).toBe(true);
+    if (except.ok) {
+      expect(except.value.changes[0]).toEqual({
+        op: 'delete',
+        subject: 'root',
+        field: 'camera.make',
+        targets: {mode: 'allExcept', exclude: ['b']},
+      });
+      excludeIds.push('mutated');
+      expect(except.value.changes[0]).toMatchObject({
+        targets: {mode: 'allExcept', exclude: ['b']},
+      });
+    }
+
+    expect(
+      normalizeEditRequest({
+        changes: [
+          {op: 'remove', target: {kind: 'c2pa-store', id: 'proof'}},
+          {op: 'remove', target: {kind: 'signature', id: 'signature'}},
+        ],
+      })
+    ).toEqual({
+      ok: true,
+      value: {
+        changes: [
+          {op: 'remove', target: {kind: 'c2pa-store', id: 'proof'}},
+          {op: 'remove', target: {kind: 'signature', id: 'signature'}},
+        ],
+      },
+    });
+    expect(() =>
+      normalizeInvalidRequest({
+        changes: [{op: 'remove', target: {kind: 'other', id: 'proof'}}],
+      })
+    ).toThrow(TypeError);
+
+    expect(
+      normalizeInvalidRequest({
+        changes: [
+          {
+            op: 'set',
+            field: 'camera.make',
+            value: 'Camera',
+            targets: {mode: 'somewhere'},
+          },
+        ],
+      })
+    ).toMatchObject({ok: false, error: {code: 'VALUE_INVALID'}});
+    for (const value of [
+      null,
+      undefined,
+      {kind: 'bogus'},
+      {kind: 'text'},
+      {kind: 'text', text: 7},
+    ]) {
+      expect(
+        normalizeInvalidRequest({
+          changes: [{op: 'set', field: 'camera.make', value}],
+        })
+      ).toMatchObject({ok: false, error: {code: 'VALUE_INVALID'}});
+    }
+
+    const originalValue = {kind: 'text' as const, text: 'Camera', lang: 'en'};
+    const request: EditRequest = {
+      changes: [{op: 'set', field: 'camera.make', value: originalValue}],
+    };
+    const normalized = normalizeEditRequest(request);
+    expect(normalized.ok).toBe(true);
+    expect(request.changes[0]).not.toHaveProperty('subject');
+    expect(request.changes[0]).not.toHaveProperty('targets');
+    originalValue.text = 'Changed';
+    if (normalized.ok) {
+      expect(normalized.value.changes[0]).toEqual({
+        op: 'set',
+        subject: 'root',
+        field: 'camera.make',
+        value: {kind: 'text', text: 'Camera', lang: 'en'},
+        targets: {mode: 'all'},
+      });
+    }
+  });
+
+  test('plans set and delete outcomes and acknowledges remaining and excluded copies', () => {
+    const newValue = {kind: 'text' as const, text: 'New'};
+    const setView: FieldView = {
+      field: 'comment',
+      valueKind: 'text',
+      occurrences: [
+        {...makeOccurrence('equal'), value: newValue},
+        {...makeOccurrence('replace'), value: {kind: 'text', text: 'Old'}},
+        {...makeOccurrence('read-only'), editable: false},
+      ],
+      disagreement: false,
+    };
+    const setPlan = planFieldChange({
+      change: 0,
+      op: 'set',
+      view: setView,
+      subject: 'root',
+      targets: {mode: 'all'},
+      value: newValue,
+      addScope: 'exif:comment',
+    });
+    expect(
+      setPlan.operations.map((operation) => [
+        operation.occurrence,
+        operation.outcome,
+        operation.reason,
+      ])
+    ).toEqual([
+      ['equal', 'unchanged', undefined],
+      ['replace', 'replace', undefined],
+      ['read-only', 'blocked', 'OCCURRENCE_READ_ONLY'],
+    ]);
+    expect(setPlan.blockers.map((item) => item.code)).toEqual([
+      'OCCURRENCE_READ_ONLY',
+    ]);
+    expect(setPlan.effects).toEqual([]);
+
+    const excludedPlan = planFieldChange({
+      change: 1,
+      op: 'set',
+      view: setView,
+      subject: 'root',
+      targets: {mode: 'allExcept', exclude: ['replace']},
+      value: newValue,
+      addScope: 'exif:comment',
+    });
+    expect(
+      excludedPlan.operations.map((operation) => [
+        operation.occurrence,
+        operation.outcome,
+      ])
+    ).toEqual([
+      ['equal', 'unchanged'],
+      ['read-only', 'blocked'],
+      ['replace', 'excluded'],
+    ]);
+    expect(excludedPlan.effects).toEqual([
+      {
+        code: 'COPY_REMAINS',
+        message: 'Change 1 deliberately leaves 1 comment occurrence.',
+        requiresAcknowledgement: true,
+        targets: ['replace'],
+      },
+    ]);
+
+    const unrepresentable = planFieldChange({
+      change: 2,
+      op: 'set',
+      view: setView,
+      subject: 'root',
+      targets: {mode: 'only', occurrences: ['replace', 'equal']},
+      value: newValue,
+      addScope: 'exif:comment',
+      isRepresentable: (occurrence) => occurrence.id === 'replace',
+    });
+    expect(
+      unrepresentable.operations.map((operation) => [
+        operation.occurrence,
+        operation.outcome,
+        operation.reason,
+      ])
+    ).toEqual([
+      ['equal', 'blocked', 'VALUE_NOT_REPRESENTABLE'],
+      ['replace', 'replace', undefined],
+    ]);
+    expect(unrepresentable.blockers.map((item) => item.code)).toEqual([
+      'VALUE_NOT_REPRESENTABLE',
+    ]);
+
+    const deleteView: FieldView = {
+      field: 'comment',
+      valueKind: 'text',
+      occurrences: [
+        {...makeOccurrence('kept'), deletable: false},
+        makeOccurrence('removed'),
+        makeOccurrence('left'),
+      ],
+      disagreement: false,
+    };
+    const deleted = planFieldChange({
+      change: 3,
+      op: 'delete',
+      view: deleteView,
+      subject: 'root',
+      targets: {mode: 'allExcept', exclude: ['left']},
+    });
+    expect(
+      deleted.operations.map((operation) => [
+        operation.occurrence,
+        operation.outcome,
+        operation.reason,
+      ])
+    ).toEqual([
+      ['kept', 'remaining', 'OCCURRENCE_READ_ONLY'],
+      ['removed', 'remove', undefined],
+      ['left', 'excluded', 'EXCLUDED_BY_REQUEST'],
+    ]);
+    expect(deleted.effects).toMatchObject([
+      {
+        code: 'COPY_REMAINS',
+        requiresAcknowledgement: true,
+        targets: ['kept', 'left'],
+      },
+    ]);
+    expect(deleted.plannedRemoved.map((item) => item.id)).toEqual(['removed']);
+    expect(deleted.blockers).toEqual([]);
+
+    const emptyView: FieldView = {
+      field: 'comment',
+      valueKind: 'text',
+      occurrences: [],
+      disagreement: false,
+    };
+    const added = planFieldChange({
+      change: 4,
+      op: 'set',
+      view: emptyView,
+      subject: 'root',
+      targets: {mode: 'all'},
+      value: newValue,
+      addScope: 'jpeg:app1:exif/ifd0/0x9286',
+    });
+    expect(added.operations).toEqual([
+      {
+        change: 4,
+        op: 'set',
+        outcome: 'add',
+        subject: 'root',
+        field: 'comment',
+        scope: 'jpeg:app1:exif/ifd0/0x9286',
+        value: newValue,
+      },
+    ]);
+    expect(added.effects).toEqual([]);
+    expect(added.blockers).toEqual([]);
+
+    const noHome = planFieldChange({
+      change: 5,
+      op: 'set',
+      view: emptyView,
+      subject: 'root',
+      targets: {mode: 'all'},
+      value: newValue,
+    });
+    expect(noHome.operations).toEqual([]);
+    expect(noHome.blockers.map((item) => item.code)).toEqual([
+      'OPERATION_UNSUPPORTED',
+    ]);
+    const emptyOnly = planFieldChange({
+      change: 6,
+      op: 'set',
+      view: emptyView,
+      subject: 'root',
+      targets: {mode: 'only', occurrences: []},
+      value: newValue,
+      addScope: 'jpeg:app1:exif/ifd0/0x9286',
+    });
+    expect(emptyOnly.operations).toEqual([]);
+    expect(emptyOnly.blockers.map((item) => item.code)).toEqual([
+      'TARGET_INVALID',
+    ]);
+    const wrongSubject = planFieldChange({
+      change: 7,
+      op: 'delete',
+      view: deleteView,
+      subject: 'embedded',
+      targets: {mode: 'all'},
+    });
+    expect(wrongSubject.operations).toEqual([]);
+    expect(wrongSubject.blockers.map((item) => item.code)).toEqual([
+      'TARGET_INVALID',
+    ]);
+  });
+
+  test('validates temporal, code, flash, boolean, bytes and integer-list input strictly', () => {
+    const temporal = getFieldDefinition('date.taken')!;
+    const temporalValue = {
+      kind: 'temporal',
+      includesDate: true,
+      includesTime: true,
+      year: 2024,
+      month: 1,
+      day: 2,
+      hour: 3,
+      minute: 4,
+      second: 5,
+      zone: 'floating',
+      utcOffsetMinutes: null,
+      precision: 'second',
+    } as const;
+    expect(normalizeValueInput(temporal, temporalValue).ok).toBe(true);
+    expect(
+      normalizeInvalidValue(temporal, {...temporalValue, zone: 'bogus'}).ok
+    ).toBe(false);
+    expect(
+      normalizeInvalidValue(temporal, {
+        ...temporalValue,
+        precision: 'century',
+      }).ok
+    ).toBe(false);
+    expect(
+      normalizeInvalidValue(temporal, {
+        ...temporalValue,
+        includesDate: 'yes',
+      }).ok
+    ).toBe(false);
+
+    const orientation = getFieldDefinition('technical.orientation')!;
+    expect(
+      normalizeValueInput(orientation, {
+        kind: 'code',
+        scheme: 'exif.orientation',
+        code: '1',
+      }).ok
+    ).toBe(true);
+    expect(
+      normalizeInvalidValue(orientation, {
+        kind: 'code',
+        scheme: 'exif.orientation',
+        code: 7,
+      }).ok
+    ).toBe(false);
+    expect(
+      normalizeInvalidValue(orientation, {
+        kind: 'code',
+        scheme: 'exif.orientation',
+        code: '1',
+        label: 4,
+      }).ok
+    ).toBe(false);
+
+    const author = getFieldDefinition('author')!;
+    expect(
+      normalizeInvalidValue(author, {
+        kind: 'text-list',
+        items: [{text: 'A'}],
+      }).ok
+    ).toBe(false);
+    expect(
+      normalizeInvalidValue(author, {
+        kind: 'text-list',
+        items: [{kind: 'text', text: 'A', lang: 7}],
+      }).ok
+    ).toBe(false);
+    expect(
+      normalizeInvalidValue(author, {
+        kind: 'text-list',
+        items: 'A',
+      }).ok
+    ).toBe(false);
+
+    const booleanDefinition: FieldDefinition = {
+      id: 'synthetic.boolean',
+      valueKind: 'boolean',
+      baselineImage: false,
+      image: {addable: false},
+    };
+    expect(normalizeValueInput(booleanDefinition, true)).toEqual({
+      ok: true,
+      value: {kind: 'boolean', value: true},
+    });
+    expect(
+      normalizeValueInput(booleanDefinition, {
+        kind: 'boolean',
+        value: true,
+      }).ok
+    ).toBe(true);
+    expect(
+      normalizeInvalidValue(booleanDefinition, {
+        kind: 'boolean',
+        value: 'yes',
+      }).ok
+    ).toBe(false);
+
+    const flash = getFieldDefinition('exposure.flash')!;
+    const flashValue = {
+      kind: 'flash',
+      fired: true,
+      mode: 'auto',
+      redEye: false,
+      returnDetected: null,
+    } as const;
+    expect(normalizeValueInput(flash, flashValue).ok).toBe(true);
+    expect(normalizeInvalidValue(flash, {...flashValue, fired: 'yes'}).ok).toBe(
+      false
+    );
+    expect(
+      normalizeInvalidValue(flash, {...flashValue, mode: 'strobe'}).ok
+    ).toBe(false);
+    expect(normalizeInvalidValue(flash, {...flashValue, redEye: 1}).ok).toBe(
+      false
+    );
+
+    const documentId = getFieldDefinition('document.id')!;
+    expect(
+      normalizeValueInput(documentId, {
+        kind: 'bytes',
+        bytes: Uint8Array.of(1, 2),
+      })
+    ).toEqual({
+      ok: true,
+      value: {kind: 'bytes', bytes: Uint8Array.of(1, 2)},
+    });
+    expect(
+      normalizeInvalidValue(documentId, {
+        kind: 'bytes',
+        bytes: [1, 2],
+      }).ok
+    ).toBe(false);
+    expect(
+      normalizeInvalidValue(documentId, {
+        kind: 'bytes',
+        bytes: {[Symbol.toStringTag]: 'Uint8Array'},
+      }).ok
+    ).toBe(false);
+
+    const bitsPerChannel = getFieldDefinition('technical.bitsPerChannel')!;
+    expect(normalizeValueInput(bitsPerChannel, [8, 8, 8])).toEqual({
+      ok: true,
+      value: {kind: 'integer-list', values: [8, 8, 8]},
+    });
+    expect(
+      normalizeValueInput(bitsPerChannel, {
+        kind: 'integer-list',
+        values: [8, 8, 8],
+      }).ok
+    ).toBe(true);
+    expect(normalizeValueInput(bitsPerChannel, [8, 8.5]).ok).toBe(false);
+    expect(
+      normalizeInvalidValue(bitsPerChannel, {
+        kind: 'integer-list',
+        values: [8, '8'],
+      }).ok
+    ).toBe(false);
+
+    expect(
+      typedValuesEqual(
+        {kind: 'bytes', bytes: Uint8Array.of(1, 2)},
+        {kind: 'bytes', bytes: Uint8Array.of(1, 2)}
+      )
+    ).toBe(true);
+    expect(
+      typedValuesEqual(
+        {kind: 'bytes', bytes: Uint8Array.of(1, 2)},
+        {kind: 'bytes', bytes: Uint8Array.of(2, 1)}
+      )
+    ).toBe(false);
+    expect(
+      typedValuesEqual(
+        {kind: 'boolean', value: true},
+        {kind: 'boolean', value: false}
+      )
+    ).toBe(false);
+    expect(
+      typedValuesEqual(
+        {kind: 'integer-list', values: [8, 8]},
+        {kind: 'integer-list', values: [8, 8]}
+      )
+    ).toBe(true);
+    expect(
+      typedValuesEqual(
+        {
+          kind: 'flash',
+          fired: true,
+          mode: 'auto',
+          redEye: false,
+          returnDetected: null,
+        },
+        {
+          kind: 'flash',
+          fired: true,
+          mode: 'on',
+          redEye: false,
+          returnDetected: null,
+        }
+      )
+    ).toBe(false);
+  });
+
+  test('rejects invalid options and stores resolved defaults and limits in the plan', () => {
+    expect(resolveInspectOptions()).toEqual({
+      ok: true,
+      value: {limits: DEFAULT_LIMITS, diagnosticsLevel: 'default'},
+    });
+    expect(resolvePlanOptions('edit')).toEqual({
+      ok: true,
+      value: {
+        limits: DEFAULT_LIMITS,
+        diagnosticsLevel: 'default',
+        keepInvalidatedProofs: false,
+      },
+    });
+    expect(resolvePlanOptions('clean')).toMatchObject({
+      ok: true,
+      value: {
+        keepInvalidatedProofs: false,
+        stripInterpretation: false,
+        revisionPolicy: 'final-view',
+      },
+    });
+    expect(
+      resolveInvalidInspectOptions({diagnosticsLevel: null})
+    ).toMatchObject({ok: false, error: {code: 'INVALID_OPTION'}});
+    expect(
+      resolveInvalidEditOptions({diagnosticsLevel: 'verbose'})
+    ).toMatchObject({ok: false, error: {code: 'INVALID_OPTION'}});
+    expect(
+      resolveInvalidEditOptions({keepInvalidatedProofs: null})
+    ).toMatchObject({ok: false, error: {code: 'INVALID_OPTION'}});
+    expect(
+      resolveInvalidCleanOptions({stripInterpretation: null})
+    ).toMatchObject({ok: false, error: {code: 'INVALID_OPTION'}});
+    expect(resolveInvalidCleanOptions({revisionPolicy: null})).toMatchObject({
+      ok: false,
+      error: {code: 'INVALID_OPTION'},
+    });
+    expect(
+      resolveInvalidCleanOptions({revisionPolicy: 'latest'})
+    ).toMatchObject({ok: false, error: {code: 'INVALID_OPTION'}});
+    expect(
+      resolvePlanOptions('edit', {limits: {maxPlanOperations: 0}})
+    ).toMatchObject({ok: false, error: {code: 'INVALID_LIMIT'}});
+
+    const resolved = resolvePlanOptions('edit', {
+      limits: {maxPlanOperations: 5},
+    });
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) {
+      return;
+    }
+    expect(resolved.value.limits.maxPlanOperations).toBe(5);
+    expect(resolved.value.limits.maxInputBytes).toBe(
+      DEFAULT_LIMITS.maxInputBytes
+    );
+    const plan = makeEditPlan({
+      kind: 'edit',
+      format: 'jpeg',
+      inputDigest: '0'.repeat(64),
+      libraryVersion: LIBRARY_VERSION,
+      request: {changes: []},
+      options: resolved.value,
+      draft: {
+        operations: [],
+        plannedRemoved: [],
+        plannedRetained: [],
+        effects: [],
+        diagnostics: [],
+        blockers: [],
+      },
+    });
+    expect(plan.options.limits).toEqual({
+      ...DEFAULT_LIMITS,
+      maxPlanOperations: 5,
+    });
+  });
+
+  test('blocks plans that exceed operation, added-byte and projected-output limits', () => {
+    const operation: PlannedOperation = {
+      change: 0,
+      op: 'set',
+      outcome: 'replace',
+      subject: 'root',
+      field: 'camera.make',
+      occurrence: 'occ',
+      value: {kind: 'text', text: 'X'},
+    };
+    const draft = {
+      operations: [operation],
+      plannedRemoved: [],
+      plannedRetained: [],
+      effects: [],
+      diagnostics: [],
+      blockers: [],
+    };
+    const maxOperations = resolvePlanOptions('edit', {
+      limits: {maxPlanOperations: 1},
+    });
+    expect(maxOperations.ok).toBe(true);
+    if (!maxOperations.ok) {
+      return;
+    }
+    const overOperations = makeEditPlan({
+      kind: 'edit',
+      format: 'jpeg',
+      inputDigest: '0'.repeat(64),
+      libraryVersion: LIBRARY_VERSION,
+      request: {changes: []},
+      options: maxOperations.value,
+      draft: {
+        ...draft,
+        operations: [operation, {...operation, occurrence: 'other'}],
+      },
+    });
+    expect(overOperations.applicable).toBe(false);
+    expect(overOperations.blockers.map((item) => item.code)).toEqual([
+      'LIMIT_EXCEEDED',
+    ]);
+    expect(overOperations.blockers[0]?.message).toContain(
+      'maxPlanOperations is 1'
+    );
+    expect(Object.keys(overOperations).sort()).toEqual([
+      'applicable',
+      'blockers',
+      'diagnostics',
+      'effects',
+      'format',
+      'inputDigest',
+      'kind',
+      'libraryVersion',
+      'operations',
+      'options',
+      'planDigest',
+      'planVersion',
+      'plannedRemoved',
+      'plannedRetained',
+      'request',
+    ]);
+
+    const addedLimit = resolvePlanOptions('edit', {
+      limits: {maxAddedMetadataBytes: 10},
+    });
+    expect(addedLimit.ok).toBe(true);
+    if (!addedLimit.ok) {
+      return;
+    }
+    const overAdded = makeEditPlan({
+      kind: 'edit',
+      format: 'jpeg',
+      inputDigest: '0'.repeat(64),
+      libraryVersion: LIBRARY_VERSION,
+      request: {changes: []},
+      options: addedLimit.value,
+      draft: {...draft, addedMetadataBytes: 11},
+    });
+    expect(overAdded.applicable).toBe(false);
+    expect(overAdded.blockers[0]?.message).toContain(
+      'maxAddedMetadataBytes is 10'
+    );
+    const atAddedLimit = makeEditPlan({
+      kind: 'edit',
+      format: 'jpeg',
+      inputDigest: '0'.repeat(64),
+      libraryVersion: LIBRARY_VERSION,
+      request: {changes: []},
+      options: addedLimit.value,
+      draft: {...draft, addedMetadataBytes: 10},
+    });
+    expect(atAddedLimit.applicable).toBe(true);
+
+    const outputLimit = resolvePlanOptions('edit', {
+      limits: {maxOutputBytes: 10},
+    });
+    expect(outputLimit.ok).toBe(true);
+    if (!outputLimit.ok) {
+      return;
+    }
+    const overOutput = makeEditPlan({
+      kind: 'edit',
+      format: 'jpeg',
+      inputDigest: '0'.repeat(64),
+      libraryVersion: LIBRARY_VERSION,
+      request: {changes: []},
+      options: outputLimit.value,
+      draft: {...draft, projectedOutputBytes: 11},
+    });
+    expect(overOutput.applicable).toBe(false);
+    expect(overOutput.blockers[0]?.message).toContain('maxOutputBytes is 10');
+    const atOutputLimit = makeEditPlan({
+      kind: 'edit',
+      format: 'jpeg',
+      inputDigest: '0'.repeat(64),
+      libraryVersion: LIBRARY_VERSION,
+      request: {changes: []},
+      options: outputLimit.value,
+      draft: {...draft, projectedOutputBytes: 10},
+    });
+    expect(atOutputLimit.applicable).toBe(true);
   });
 
   test('canonical occurrence ids depend on location, not input bytes', async () => {

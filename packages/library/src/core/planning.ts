@@ -1,96 +1,40 @@
-import {error} from './diagnostics.ts';
-import {canonicalJson} from './canonical.ts';
-import {isUint8Array} from './bytes.ts';
-import {resolveLimits} from './limits.ts';
-import {isFieldId} from './registry.ts';
-import type {FieldDefinition} from './registry.ts';
-import {errorResult, ok} from './result.ts';
-import {encodeUtf8} from './values.ts';
-import {sha256Hex} from './sha256.ts';
-import {temporalValuesEqual} from './values.ts';
-import type {ExactRational} from './values.ts';
-import {isUnknownRecord} from './unknown.ts';
 import type {PlanDraft} from './adapter.ts';
 import type {
   Bytes,
   Change,
   CleanPlanOptions,
-  CoordinateValue,
+  Diagnostic,
   EditPlan,
   EditRequest,
+  Effect,
   FieldView,
+  ItemRef,
   Limits,
-  MeasureValue,
   Occurrence,
   PlanOptions,
   PlannedOperation,
   ResolvedPlanOptions,
   Result,
   TargetSelector,
-  TemporalValue,
-  TextValue,
   TypedValue,
-  ValueInput,
 } from './model.ts';
 
-function isTypedValue(value: unknown): value is TypedValue {
-  return isUnknownRecord(value) && typeof value.kind === 'string';
-}
+import {canonicalJson} from './canonical.ts';
+import {error} from './diagnostics.ts';
+import {resolveLimits} from './limits.ts';
+import {cloneValueInput, typedValuesEqual} from './planning-values.ts';
+import {isFieldId} from './registry.ts';
+import {errorResult, ok} from './result.ts';
+import {sha256Hex} from './sha256.ts';
+import {isUnknownRecord} from './unknown.ts';
+import {encodeUtf8} from './values.ts';
 
-function cloneTextValue(value: TextValue): TextValue {
-  return {...value};
-}
-
-export function cloneTypedValue(value: TypedValue): TypedValue {
-  switch (value.kind) {
-    case 'text':
-      return cloneTextValue(value);
-    case 'text-list':
-      return {...value, items: value.items.map(cloneTextValue)};
-    case 'measure':
-      return {
-        ...value,
-        ...(value.exact ? {exact: {...value.exact}} : null),
-      };
-    case 'integer-list':
-      return {...value, values: [...value.values]};
-    case 'code':
-      return {...value};
-    case 'coordinate':
-      return {...value};
-    case 'temporal':
-      return {...value};
-    case 'flash':
-      return {...value};
-    case 'boolean':
-      return {...value};
-    case 'bytes':
-      return {...value, bytes: new Uint8Array(value.bytes)};
-  }
-}
-
-export function cloneValueInput(value: ValueInput): ValueInput {
-  if (
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
-  ) {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    if (value.every((item) => typeof item === 'string')) {
-      return [...value];
-    }
-    if (value.every((item) => typeof item === 'number')) {
-      return [...value];
-    }
-    throw new TypeError('Value is not a supported array ValueInput.');
-  }
-  if (isTypedValue(value)) {
-    return cloneTypedValue(value);
-  }
-  throw new TypeError('Value is not a supported ValueInput.');
-}
+export {
+  cloneTypedValue,
+  cloneValueInput,
+  normalizeValueInput,
+  typedValuesEqual,
+} from './planning-values.ts';
 
 /**
  * Returns the request in its plan form: every field change has a subject and
@@ -196,11 +140,15 @@ export function normalizeEditRequest(
           'A set change requires a non-null value.'
         );
       }
+      const cloned = cloneValueInput(raw.value);
+      if (!cloned.ok) {
+        return cloned;
+      }
       changes.push({
         op: 'set',
         subject,
         field: raw.field,
-        value: cloneValueInput(raw.value),
+        value: cloned.value,
         targets,
       });
     } else {
@@ -260,436 +208,218 @@ export function selectOccurrences(
   });
 }
 
-function validateTextItem(value: TextValue): Result<TextValue> {
-  if (typeof value.text !== 'string') {
-    return errorResult('VALUE_INVALID', 'TextValue.text must be a string.');
-  }
-  if (value.lang !== undefined && typeof value.lang !== 'string') {
-    return errorResult(
-      'VALUE_INVALID',
-      'TextValue.lang must be a string when present.'
-    );
-  }
-  return ok(cloneTextValue(value));
+export interface FieldChangeInput {
+  change: number;
+  op: 'set' | 'delete';
+  view: FieldView;
+  subject: string;
+  targets: TargetSelector;
+  value?: TypedValue;
+  addScope?: string;
+  isRepresentable?: (occurrence: Occurrence, value: TypedValue) => boolean;
 }
 
-function validateMeasure(
-  value: MeasureValue,
-  definition: FieldDefinition
-): Result<MeasureValue> {
-  if (
-    typeof value.value !== 'number' ||
-    !Number.isFinite(value.value) ||
-    value.unit !== definition.unit
-  ) {
-    return errorResult(
-      'VALUE_INVALID',
-      `Measure must be finite and use unit ${definition.unit ?? '(none)'}.`
-    );
-  }
-  if (value.exact) {
-    if (
-      !Number.isSafeInteger(value.exact.numerator) ||
-      !Number.isSafeInteger(value.exact.denominator) ||
-      value.exact.denominator === 0
-    ) {
-      return errorResult('VALUE_INVALID', 'Measure exact rational is invalid.');
-    }
-  }
-  return ok({
-    ...value,
-    ...(value.exact ? {exact: {...value.exact}} : null),
+export interface FieldChangePlan {
+  operations: Array<PlannedOperation>;
+  effects: Array<Effect>;
+  blockers: Array<Diagnostic>;
+  plannedRemoved: Array<ItemRef>;
+}
+
+export function planFieldChange(input: FieldChangeInput): FieldChangePlan {
+  const operations: Array<PlannedOperation> = [];
+  const effects: Array<Effect> = [];
+  const blockers: Array<Diagnostic> = [];
+  const plannedRemoved: Array<ItemRef> = [];
+  const finish = (): FieldChangePlan => ({
+    operations,
+    effects,
+    blockers,
+    plannedRemoved,
   });
-}
-
-function validateTemporal(value: TemporalValue): Result<TemporalValue> {
-  if (value.kind !== 'temporal') {
-    return errorResult(
-      'VALUE_INVALID',
-      'Temporal input must be a TemporalValue.'
-    );
-  }
-  const dateValues = [value.year, value.month, value.day];
-  for (const part of dateValues) {
-    if (part !== undefined && (!Number.isInteger(part) || part < 0)) {
-      return errorResult(
-        'VALUE_INVALID',
-        'Temporal date components are invalid.'
-      );
-    }
-  }
-  if (value.month !== undefined && (value.month < 1 || value.month > 12)) {
-    return errorResult('VALUE_INVALID', 'Temporal month must be 1 through 12.');
-  }
-  if (value.day !== undefined && (value.day < 1 || value.day > 31)) {
-    return errorResult('VALUE_INVALID', 'Temporal day must be 1 through 31.');
-  }
-  const timeValues = [value.hour, value.minute, value.second];
-  for (const part of timeValues) {
-    if (part !== undefined && (!Number.isInteger(part) || part < 0)) {
-      return errorResult(
-        'VALUE_INVALID',
-        'Temporal time components are invalid.'
-      );
-    }
-  }
-  if (value.hour !== undefined && value.hour > 23) {
-    return errorResult('VALUE_INVALID', 'Temporal hour must be 0 through 23.');
-  }
-  if (value.minute !== undefined && value.minute > 59) {
-    return errorResult(
-      'VALUE_INVALID',
-      'Temporal minute must be 0 through 59.'
-    );
-  }
-  if (value.second !== undefined && value.second > 59) {
-    return errorResult(
-      'VALUE_INVALID',
-      'Temporal second must be 0 through 59.'
-    );
-  }
   if (
-    value.fractionalSecond !== undefined &&
-    !/^\d+$/.test(value.fractionalSecond)
+    input.view.occurrences.some(
+      (occurrence) => occurrence.subject !== input.subject
+    )
   ) {
-    return errorResult(
-      'VALUE_INVALID',
-      'Temporal fractionalSecond must be decimal digits.'
+    blockers.push(
+      error(
+        'TARGET_INVALID',
+        `The field view contains an occurrence outside subject ${input.subject}.`
+      )
     );
+    return finish();
   }
-  if (value.includesDate && value.year === undefined) {
-    return errorResult(
-      'VALUE_INVALID',
-      'A date-bearing temporal value needs a year.'
-    );
+  const selection = selectOccurrences(input.view, input.targets);
+  if (!selection.ok) {
+    blockers.push(error(selection.error.code, selection.error.message));
+    return finish();
   }
-  if (
-    value.includesTime &&
-    (value.hour === undefined || value.minute === undefined)
-  ) {
-    return errorResult(
-      'VALUE_INVALID',
-      'A time-bearing temporal value needs an hour and minute.'
-    );
-  }
-  if (value.zone === 'stated') {
-    if (
-      !Number.isInteger(value.utcOffsetMinutes) ||
-      Math.abs(value.utcOffsetMinutes!) > 23 * 60 + 59
-    ) {
-      return errorResult(
-        'VALUE_INVALID',
-        'A stated zone needs a valid utcOffsetMinutes.'
+  const {selected, excluded} = selection.value;
+  const {change, op, view, subject} = input;
+  const leftoverTargets: Array<string> = [];
+  if (op === 'set') {
+    const value = input.value;
+    if (!value) {
+      blockers.push(
+        error('VALUE_INVALID', 'A set plan needs a normalized value.')
       );
+      return finish();
     }
-  } else if (value.zone === 'defined-utc') {
-    if (value.utcOffsetMinutes !== 0) {
-      return errorResult(
-        'VALUE_INVALID',
-        'A defined-utc value must have offset 0.'
-      );
-    }
-  } else if (value.utcOffsetMinutes !== null) {
-    return errorResult(
-      'VALUE_INVALID',
-      'A non-stated zone must have a null offset.'
-    );
-  }
-  return ok({...value});
-}
-
-export function normalizeValueInput(
-  definition: FieldDefinition,
-  input: ValueInput
-): Result<TypedValue> {
-  switch (definition.valueKind) {
-    case 'text': {
-      if (typeof input === 'string') {
-        return ok({kind: 'text', text: input});
+    if (view.occurrences.length === 0) {
+      if (input.targets.mode === 'only') {
+        blockers.push(
+          error(
+            'TARGET_INVALID',
+            `The selected occurrence does not exist for ${view.field}.`
+          )
+        );
+        return finish();
       }
-      if (isTypedValue(input) && input.kind === 'text') {
-        return validateTextItem(input);
+      if (input.addScope === undefined) {
+        blockers.push(
+          error(
+            'OPERATION_UNSUPPORTED',
+            `Field ${view.field} has no writable add home.`
+          )
+        );
+        return finish();
       }
-      return errorResult('VALUE_INVALID', `${definition.id} requires text.`);
+      operations.push({
+        change,
+        op: 'set',
+        outcome: 'add',
+        subject,
+        field: view.field,
+        scope: input.addScope,
+        value,
+      });
+      return finish();
     }
-    case 'text-list': {
-      if (Array.isArray(input)) {
-        if (!input.every((item) => typeof item === 'string')) {
-          return errorResult(
-            'VALUE_INVALID',
-            `${definition.id} requires string items.`
-          );
-        }
-        return ok({
-          kind: 'text-list',
-          items: input.map((text) => ({kind: 'text', text})),
+    for (const occurrence of selected) {
+      if (!occurrence.editable) {
+        operations.push({
+          change,
+          op: 'set',
+          outcome: 'blocked',
+          subject: occurrence.subject,
+          field: view.field,
+          occurrence: occurrence.id,
+          scope: occurrence.scope,
+          value,
+          reason: 'OCCURRENCE_READ_ONLY',
         });
+        blockers.push(
+          error(
+            'OCCURRENCE_READ_ONLY',
+            `Occurrence ${occurrence.id} cannot be replaced.`
+          )
+        );
+        continue;
       }
-      if (isTypedValue(input) && input.kind === 'text-list') {
-        const items: Array<TextValue> = [];
-        for (const item of input.items) {
-          const validated = validateTextItem(item);
-          if (!validated.ok) {
-            return validated;
-          }
-          items.push(validated.value);
-        }
-        return ok({kind: 'text-list', items});
-      }
-      return errorResult(
-        'VALUE_INVALID',
-        `${definition.id} requires a text list.`
-      );
-    }
-    case 'measure': {
-      if (typeof input === 'number') {
-        if (!Number.isFinite(input)) {
-          return errorResult('VALUE_INVALID', 'Measure value must be finite.');
-        }
-        return ok({
-          kind: 'measure',
-          value: input,
-          unit: definition.unit!,
+      if (input.isRepresentable && !input.isRepresentable(occurrence, value)) {
+        operations.push({
+          change,
+          op: 'set',
+          outcome: 'blocked',
+          subject: occurrence.subject,
+          field: view.field,
+          occurrence: occurrence.id,
+          scope: occurrence.scope,
+          value,
+          reason: 'VALUE_NOT_REPRESENTABLE',
         });
+        blockers.push(
+          error(
+            'VALUE_NOT_REPRESENTABLE',
+            `Occurrence ${occurrence.id} cannot represent the requested ${view.field} value.`
+          )
+        );
+        continue;
       }
-      if (isTypedValue(input) && input.kind === 'measure') {
-        return validateMeasure(input, definition);
-      }
-      return errorResult(
-        'VALUE_INVALID',
-        `${definition.id} requires a measure.`
-      );
+      operations.push({
+        change,
+        op: 'set',
+        outcome: typedValuesEqual(occurrence.value, value)
+          ? 'unchanged'
+          : 'replace',
+        subject: occurrence.subject,
+        field: view.field,
+        occurrence: occurrence.id,
+        scope: occurrence.scope,
+        value,
+      });
     }
-    case 'integer-list': {
-      let values: Array<number> | null = null;
-      if (Array.isArray(input)) {
-        const numeric: Array<number> = [];
-        for (const item of input) {
-          if (typeof item !== 'number') {
-            return errorResult(
-              'VALUE_INVALID',
-              'Integer-list items must be safe integers.'
-            );
-          }
-          numeric.push(item);
-        }
-        values = numeric;
-      } else if (isTypedValue(input) && input.kind === 'integer-list') {
-        values = input.values;
-      }
-      if (values === null) {
-        return errorResult(
-          'VALUE_INVALID',
-          `${definition.id} requires an integer list.`
-        );
-      }
-      if (!values.every((value) => Number.isSafeInteger(value))) {
-        return errorResult(
-          'VALUE_INVALID',
-          'Integer-list items must be safe integers.'
-        );
-      }
-      return ok(
-        cloneTypedValue({
-          kind: 'integer-list',
-          values,
-        })
-      );
+    for (const occurrence of excluded) {
+      operations.push({
+        change,
+        op: 'set',
+        outcome: 'excluded',
+        subject: occurrence.subject,
+        field: view.field,
+        occurrence: occurrence.id,
+        scope: occurrence.scope,
+        reason: 'EXCLUDED_BY_REQUEST',
+      });
+      leftoverTargets.push(occurrence.id);
     }
-    case 'code': {
-      if (!isTypedValue(input) || input.kind !== 'code') {
-        return errorResult(
-          'VALUE_INVALID',
-          `${definition.id} requires a CodeValue.`
-        );
+  } else {
+    for (const occurrence of selected) {
+      if (!occurrence.deletable) {
+        operations.push({
+          change,
+          op: 'delete',
+          outcome: 'remaining',
+          subject: occurrence.subject,
+          field: view.field,
+          occurrence: occurrence.id,
+          scope: occurrence.scope,
+          reason: 'OCCURRENCE_READ_ONLY',
+        });
+        leftoverTargets.push(occurrence.id);
+        continue;
       }
-      if (input.scheme !== definition.codeScheme) {
-        return errorResult(
-          'VALUE_INVALID',
-          `${definition.id} requires code scheme ${definition.codeScheme}.`
-        );
-      }
-      return ok(cloneTypedValue(input));
+      operations.push({
+        change,
+        op: 'delete',
+        outcome: 'remove',
+        subject: occurrence.subject,
+        field: view.field,
+        occurrence: occurrence.id,
+        scope: occurrence.scope,
+      });
+      plannedRemoved.push({
+        id: occurrence.id,
+        kind: 'occurrence',
+        label: view.field,
+        subject: occurrence.subject,
+        scope: occurrence.scope,
+        reason: 'deleted by request',
+      });
     }
-    case 'coordinate': {
-      let coordinate: CoordinateValue;
-      if (typeof input === 'number') {
-        coordinate = {
-          kind: 'coordinate',
-          axis: definition.id === 'gps.latitude' ? 'latitude' : 'longitude',
-          degrees: input,
-        };
-      } else if (isTypedValue(input) && input.kind === 'coordinate') {
-        coordinate = input;
-      } else {
-        return errorResult(
-          'VALUE_INVALID',
-          `${definition.id} requires a coordinate.`
-        );
-      }
-      const expectedAxis =
-        definition.id === 'gps.latitude'
-          ? 'latitude'
-          : definition.id === 'gps.longitude'
-            ? 'longitude'
-            : coordinate.axis;
-      const limit = expectedAxis === 'latitude' ? 90 : 180;
-      if (
-        coordinate.axis !== expectedAxis ||
-        !Number.isFinite(coordinate.degrees) ||
-        Math.abs(coordinate.degrees) > limit
-      ) {
-        return errorResult(
-          'VALUE_INVALID',
-          `${definition.id} requires a ${expectedAxis} coordinate in [-${limit}, ${limit}].`
-        );
-      }
-      return ok(cloneTypedValue(coordinate));
-    }
-    case 'temporal': {
-      if (!isTypedValue(input) || input.kind !== 'temporal') {
-        return errorResult(
-          'VALUE_INVALID',
-          `${definition.id} requires a TemporalValue.`
-        );
-      }
-      return validateTemporal(input);
-    }
-    case 'flash': {
-      if (!isTypedValue(input) || input.kind !== 'flash') {
-        return errorResult(
-          'VALUE_INVALID',
-          `${definition.id} requires a FlashValue.`
-        );
-      }
-      if (
-        !(input.fired === null || typeof input.fired === 'boolean') ||
-        !(input.redEye === null || typeof input.redEye === 'boolean') ||
-        !(
-          input.returnDetected === null ||
-          typeof input.returnDetected === 'boolean'
-        ) ||
-        !(
-          input.mode === null ||
-          input.mode === 'unknown' ||
-          input.mode === 'auto' ||
-          input.mode === 'on' ||
-          input.mode === 'off'
-        )
-      ) {
-        return errorResult('VALUE_INVALID', 'FlashValue has an invalid field.');
-      }
-      return ok(cloneTypedValue(input));
-    }
-    case 'boolean': {
-      if (typeof input === 'boolean') {
-        return ok({kind: 'boolean', value: input});
-      }
-      if (isTypedValue(input) && input.kind === 'boolean') {
-        return ok(cloneTypedValue(input));
-      }
-      return errorResult(
-        'VALUE_INVALID',
-        `${definition.id} requires a boolean.`
-      );
-    }
-    case 'bytes': {
-      if (
-        !isTypedValue(input) ||
-        input.kind !== 'bytes' ||
-        !isUint8Array(input.bytes)
-      ) {
-        return errorResult(
-          'VALUE_INVALID',
-          `${definition.id} requires BytesValue.`
-        );
-      }
-      return ok(cloneTypedValue(input));
+    for (const occurrence of excluded) {
+      operations.push({
+        change,
+        op: 'delete',
+        outcome: 'excluded',
+        subject: occurrence.subject,
+        field: view.field,
+        occurrence: occurrence.id,
+        scope: occurrence.scope,
+        reason: 'EXCLUDED_BY_REQUEST',
+      });
+      leftoverTargets.push(occurrence.id);
     }
   }
-}
-
-function rationalsEqual(left: ExactRational, right: ExactRational): boolean {
-  const a = BigInt(left.numerator) * BigInt(right.denominator);
-  const b = BigInt(right.numerator) * BigInt(left.denominator);
-  return a === b;
-}
-
-export function typedValuesEqual(
-  left: TypedValue | null | undefined,
-  right: TypedValue | null | undefined
-): boolean {
-  if (!left || !right) {
-    return left === right;
+  if (leftoverTargets.length > 0) {
+    effects.push({
+      code: 'COPY_REMAINS',
+      message: `Change ${change} deliberately leaves ${leftoverTargets.length} ${view.field} occurrence${leftoverTargets.length === 1 ? '' : 's'}.`,
+      requiresAcknowledgement: true,
+      targets: leftoverTargets,
+    });
   }
-  if (left.kind !== right.kind) {
-    return false;
-  }
-  switch (left.kind) {
-    case 'text':
-      return (
-        right.kind === 'text' &&
-        left.text === right.text &&
-        left.lang === right.lang
-      );
-    case 'text-list':
-      return (
-        right.kind === 'text-list' &&
-        left.items.length === right.items.length &&
-        left.items.every((item, index) => {
-          const other = right.items[index];
-          return (
-            other !== undefined &&
-            item.text === other.text &&
-            item.lang === other.lang
-          );
-        })
-      );
-    case 'measure':
-      if (right.kind !== 'measure' || left.unit !== right.unit) {
-        return false;
-      }
-      if (left.exact && right.exact) {
-        return rationalsEqual(left.exact, right.exact);
-      }
-      return left.value === right.value;
-    case 'integer-list':
-      return (
-        right.kind === 'integer-list' &&
-        left.values.length === right.values.length &&
-        left.values.every((value, index) => value === right.values[index])
-      );
-    case 'code':
-      return (
-        right.kind === 'code' &&
-        left.scheme === right.scheme &&
-        left.code === right.code
-      );
-    case 'coordinate':
-      return (
-        right.kind === 'coordinate' &&
-        left.axis === right.axis &&
-        left.degrees === right.degrees
-      );
-    case 'temporal':
-      return right.kind === 'temporal' && temporalValuesEqual(left, right);
-    case 'flash':
-      return (
-        right.kind === 'flash' &&
-        left.fired === right.fired &&
-        left.mode === right.mode &&
-        left.redEye === right.redEye &&
-        left.returnDetected === right.returnDetected
-      );
-    case 'boolean':
-      return right.kind === 'boolean' && left.value === right.value;
-    case 'bytes':
-      return (
-        right.kind === 'bytes' &&
-        left.bytes.length === right.bytes.length &&
-        left.bytes.every((byte, index) => byte === right.bytes[index])
-      );
-  }
+  return finish();
 }
 
 export function resolveInspectOptions(options?: {
@@ -700,7 +430,10 @@ export function resolveInspectOptions(options?: {
   if (!limits.ok) {
     return limits;
   }
-  const diagnosticsLevel = options?.diagnosticsLevel ?? 'default';
+  const diagnosticsLevel =
+    options?.diagnosticsLevel === undefined
+      ? 'default'
+      : options.diagnosticsLevel;
   if (diagnosticsLevel !== 'default' && diagnosticsLevel !== 'all') {
     return errorResult(
       'INVALID_OPTION',
@@ -726,7 +459,10 @@ export function resolvePlanOptions(
   if (!inspect.ok) {
     return inspect;
   }
-  const keep = options?.keepInvalidatedProofs ?? false;
+  const keep =
+    options?.keepInvalidatedProofs === undefined
+      ? false
+      : options.keepInvalidatedProofs;
   if (typeof keep !== 'boolean') {
     return errorResult(
       'INVALID_OPTION',
@@ -739,24 +475,35 @@ export function resolvePlanOptions(
   };
   if (kind === 'clean') {
     let strip = false;
+    if (
+      options &&
+      'stripInterpretation' in options &&
+      options.stripInterpretation !== undefined
+    ) {
+      if (typeof options.stripInterpretation !== 'boolean') {
+        return errorResult(
+          'INVALID_OPTION',
+          'stripInterpretation must be a boolean.'
+        );
+      }
+      strip = options.stripInterpretation;
+    }
     let revision: 'final-view' | 'preserve' = 'final-view';
-    if (options && 'stripInterpretation' in options) {
-      strip = options.stripInterpretation ?? false;
-    }
-    if (options && 'revisionPolicy' in options) {
-      revision = options.revisionPolicy ?? 'final-view';
-    }
-    if (typeof strip !== 'boolean') {
-      return errorResult(
-        'INVALID_OPTION',
-        'stripInterpretation must be a boolean.'
-      );
-    }
-    if (revision !== 'final-view' && revision !== 'preserve') {
-      return errorResult(
-        'INVALID_OPTION',
-        'revisionPolicy must be final-view or preserve.'
-      );
+    if (
+      options &&
+      'revisionPolicy' in options &&
+      options.revisionPolicy !== undefined
+    ) {
+      if (
+        options.revisionPolicy !== 'final-view' &&
+        options.revisionPolicy !== 'preserve'
+      ) {
+        return errorResult(
+          'INVALID_OPTION',
+          'revisionPolicy must be final-view or preserve.'
+        );
+      }
+      revision = options.revisionPolicy;
     }
     resolved.stripInterpretation = strip;
     resolved.revisionPolicy = revision;
@@ -827,25 +574,6 @@ export function makeEditPlan(input: MakePlanInput): EditPlan {
     diagnostics: input.draft.diagnostics,
   };
   return {...withoutDigest, planDigest: computePlanDigest(withoutDigest)};
-}
-
-export function recordFromSelection(
-  view: FieldView,
-  selection: OccurrenceSelection,
-  outcome: 'excluded' | 'remaining',
-  change: number,
-  reason: string
-): Array<PlannedOperation> {
-  return [...selection.selected, ...selection.excluded].map((occurrence) => ({
-    change,
-    op: 'set',
-    outcome,
-    subject: occurrence.subject,
-    field: view.field,
-    occurrence: occurrence.id,
-    scope: occurrence.scope,
-    reason,
-  }));
 }
 
 export function checkInputForPlan(input: Bytes, limits: Limits): Result<void> {
