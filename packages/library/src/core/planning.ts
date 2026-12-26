@@ -36,6 +36,18 @@ export {
   typedValuesEqual,
 } from './planning-values.ts';
 
+function isStringArray(value: unknown): value is Array<string> {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Returns the request in its plan form: every field change has a subject and
  * an explicit target selector. The change order is preserved because
@@ -108,10 +120,7 @@ export function normalizeEditRequest(
       if (mode === 'all') {
         targets = {mode: 'all'};
       } else if (mode === 'only') {
-        if (
-          !Array.isArray(rawTargets.occurrences) ||
-          !rawTargets.occurrences.every((id) => typeof id === 'string')
-        ) {
+        if (!isStringArray(rawTargets.occurrences)) {
           throw new TypeError('only requires an occurrences string array.');
         }
         targets = {
@@ -119,10 +128,7 @@ export function normalizeEditRequest(
           occurrences: [...rawTargets.occurrences],
         };
       } else if (mode === 'allExcept') {
-        if (
-          !Array.isArray(rawTargets.exclude) ||
-          !rawTargets.exclude.every((id) => typeof id === 'string')
-        ) {
+        if (!isStringArray(rawTargets.exclude)) {
           throw new TypeError('allExcept requires an exclude string array.');
         }
         targets = {mode: 'allExcept', exclude: [...rawTargets.exclude]};

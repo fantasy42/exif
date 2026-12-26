@@ -1626,6 +1626,17 @@ describe('request normalization and selection', () => {
       });
     }
 
+    for (const targets of [
+      {mode: 'only', occurrences: new Array(1)},
+      {mode: 'allExcept', exclude: new Array(1)},
+    ]) {
+      expect(() =>
+        normalizeInvalidRequest({
+          changes: [{op: 'delete', field: 'camera.make', targets}],
+        })
+      ).toThrow(TypeError);
+    }
+
     expect(
       normalizeEditRequest({
         changes: [
