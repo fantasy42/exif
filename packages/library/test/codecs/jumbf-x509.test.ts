@@ -150,15 +150,123 @@ function descriptionBox(uuid: string, label: string, id: number): Uint8Array {
 }
 
 describe('CBOR, JUMBF and COSE', () => {
-  test('decodes definite/indefinite CBOR and preserves map keys as Map', () => {
+  test('decodes definite and indefinite CBOR lengths and preserves map keys as Map', () => {
     const map = decodeCbor(new Uint8Array([0xa1, 0x01, 0x02]));
     expect(map).toEqual({ok: true, value: new Map([[1, 2]])});
-    const indefinite = decodeCbor(new Uint8Array([0x9f, 0x01, 0x02, 0xff]));
-    expect(indefinite).toEqual({ok: true, value: [1, 2]});
+    expect(decodeCbor(new Uint8Array([0x9f, 0x01, 0x02, 0xff]))).toEqual({
+      ok: true,
+      value: [1, 2],
+    });
+    expect(decodeCbor(new Uint8Array([0xbf, 0x01, 0x02, 0xff]))).toEqual({
+      ok: true,
+      value: new Map([[1, 2]]),
+    });
+    expect(
+      decodeCbor(Uint8Array.of(0x5f, 0x41, 0x61, 0x42, 0x62, 0x63, 0xff))
+    ).toEqual({ok: true, value: Uint8Array.of(0x61, 0x62, 0x63)});
+    expect(
+      decodeCbor(Uint8Array.of(0x7f, 0x61, 0x61, 0x62, 0x62, 0x63, 0xff))
+    ).toEqual({ok: true, value: 'abc'});
     expect(decodeCbor(new Uint8Array([0xa2, 0x01, 0x02, 0x01, 0x03])).ok).toBe(
       false
     );
     expect(decodeCbor(new Uint8Array([0x82, 0x01])).ok).toBe(false);
+  });
+
+  test('keeps CBOR tags and unassigned simple values losslessly', () => {
+    expect(decodeCbor(Uint8Array.of(0xc0, 0x61, 0x61))).toEqual({
+      ok: true,
+      value: {kind: 'tag', tag: 0n, content: 'a'},
+    });
+    expect(decodeCbor(Uint8Array.of(0xc2, 0x42, 0x01, 0x00))).toEqual({
+      ok: true,
+      value: {kind: 'tag', tag: 2n, content: Uint8Array.of(1, 0)},
+    });
+    expect(decodeCbor(Uint8Array.of(0xa1, 0x00, 0xc0, 0x61, 0x61))).toEqual({
+      ok: true,
+      value: new Map([[0, {kind: 'tag', tag: 0n, content: 'a'}]]),
+    });
+    expect(decodeCbor(Uint8Array.of(0xf0))).toEqual({
+      ok: true,
+      value: {kind: 'simple', value: 16},
+    });
+    expect(decodeCbor(Uint8Array.of(0xf8, 0xff))).toEqual({
+      ok: true,
+      value: {kind: 'simple', value: 255},
+    });
+  });
+
+  test('bounds CBOR depth before decoding and enforces cumulative limits', () => {
+    const threeDeep = Uint8Array.of(0x81, 0x81, 0x81, 0x00);
+    const limitedDepth = decodeCbor(threeDeep, {
+      ...DEFAULT_LIMITS,
+      maxTreeDepth: 2,
+    });
+    expect(limitedDepth.ok).toBe(false);
+    if (!limitedDepth.ok) {
+      expect(limitedDepth.error.code).toBe('LIMIT_EXCEEDED');
+    }
+    expect(decodeCbor(threeDeep, {...DEFAULT_LIMITS, maxTreeDepth: 3}).ok).toBe(
+      true
+    );
+
+    const deeplyNested = new Uint8Array(100_001);
+    deeplyNested.fill(0x81);
+    deeplyNested[deeplyNested.length - 1] = 0;
+    const depthLimited = decodeCbor(deeplyNested);
+    expect(depthLimited.ok).toBe(false);
+    if (!depthLimited.ok) {
+      expect(depthLimited.error.code).toBe('LIMIT_EXCEEDED');
+    }
+
+    const collectionLimited = decodeCbor(cborEncode([1, 2, 3]), {
+      ...DEFAULT_LIMITS,
+      maxCollectionItems: 2,
+    });
+    expect(collectionLimited.ok).toBe(false);
+    if (!collectionLimited.ok) {
+      expect(collectionLimited.error.code).toBe('LIMIT_EXCEEDED');
+    }
+
+    const cumulativeStrings = decodeCbor(cborEncode(['abcd', 'efgh']), {
+      ...DEFAULT_LIMITS,
+      maxStringCodeUnits: 5,
+    });
+    expect(cumulativeStrings.ok).toBe(false);
+    if (!cumulativeStrings.ok) {
+      expect(cumulativeStrings.error.code).toBe('LIMIT_EXCEEDED');
+    }
+    expect(
+      decodeCbor(cborEncode(['abcd', 'efgh']), {
+        ...DEFAULT_LIMITS,
+        maxStringCodeUnits: 8,
+      }).ok
+    ).toBe(true);
+
+    const cumulativeBytes = decodeCbor(
+      cborEncode([Uint8Array.of(1, 2, 3), Uint8Array.of(4, 5, 6)]),
+      {...DEFAULT_LIMITS, maxDecodedMetadataBytes: 5}
+    );
+    expect(cumulativeBytes.ok).toBe(false);
+    if (!cumulativeBytes.ok) {
+      expect(cumulativeBytes.error.code).toBe('LIMIT_EXCEEDED');
+    }
+    const singleBytes = decodeCbor(cborEncode(Uint8Array.of(1, 2, 3, 4)), {
+      ...DEFAULT_LIMITS,
+      maxSingleDecodedValueBytes: 3,
+    });
+    expect(singleBytes.ok).toBe(false);
+    if (!singleBytes.ok) {
+      expect(singleBytes.error.code).toBe('LIMIT_EXCEEDED');
+    }
+    const inputLimited = decodeCbor(Uint8Array.of(0x00, 0x01), {
+      ...DEFAULT_LIMITS,
+      maxInputBytes: 1,
+    });
+    expect(inputLimited.ok).toBe(false);
+    if (!inputLimited.ok) {
+      expect(inputLimited.error.code).toBe('LIMIT_EXCEEDED');
+    }
   });
 
   test('parses a C2PA-labelled JUMBF superbox and 64-bit lengths', () => {
@@ -187,14 +295,55 @@ describe('CBOR, JUMBF and COSE', () => {
       'jumd',
       'json',
     ]);
-    const extended = parseJumbf(jumbfBox('json', encoder.encode('{}'), true));
-    expect(extended.ok && extended.value[0]!.length).toBeGreaterThan(16);
+    const extendedBytes = jumbfBox('json', encoder.encode('{}'), true);
+    const extended = parseJumbf(extendedBytes);
+    expect(extended.ok).toBe(true);
+    if (extended.ok) {
+      expect(extended.value[0]!.headerLength).toBe(16);
+      expect(extended.value[0]!.length).toBe(extendedBytes.length);
+      expect(extended.value[0]!.length).toBe(18);
+    }
+    const highWordHeader = new Uint8Array(16);
+    const highWordView = new DataView(highWordHeader.buffer);
+    highWordView.setUint32(0, 1, false);
+    highWordView.setBigUint64(8, 0x1_00_00_00_00n + 16n, false);
+    for (let index = 0; index < 4; index += 1) {
+      highWordHeader[4 + index] = 'json'.charCodeAt(index);
+    }
+    const highWord = parseJumbf(highWordHeader);
+    expect(highWord.ok).toBe(false);
+    if (!highWord.ok) {
+      expect(highWord.error.code).toBe('JUMBF_INVALID');
+    }
     expect(
       parseJumbf(new Uint8Array([0, 0, 0, 20, 0x6a, 0x75, 0x6d, 0x62])).ok
     ).toBe(false);
     expect(parseJumbf(superbox, {...DEFAULT_LIMITS, maxTreeDepth: 0}).ok).toBe(
       false
     );
+    const nestedSuperbox = jumbfBox(
+      'jumb',
+      jumbfBox('jumb', jumbfBox('json', encoder.encode('{}')))
+    );
+    expect(
+      parseJumbf(nestedSuperbox, {...DEFAULT_LIMITS, maxTreeDepth: 2}).ok
+    ).toBe(true);
+    const depthLimited = parseJumbf(nestedSuperbox, {
+      ...DEFAULT_LIMITS,
+      maxTreeDepth: 1,
+    });
+    expect(depthLimited.ok).toBe(false);
+    if (!depthLimited.ok) {
+      expect(depthLimited.error.code).toBe('LIMIT_EXCEEDED');
+    }
+    const entryLimited = parseJumbf(superbox, {
+      ...DEFAULT_LIMITS,
+      maxContainerEntries: 1,
+    });
+    expect(entryLimited.ok).toBe(false);
+    if (!entryLimited.ok) {
+      expect(entryLimited.error.code).toBe('LIMIT_EXCEEDED');
+    }
   });
 
   test('parses COSE_Sign1 and COSE_Sign without verifying signatures', () => {
@@ -225,17 +374,114 @@ describe('CBOR, JUMBF and COSE', () => {
       expect(sign1.value.payload).toEqual(payload);
       expect(coseCertificates(sign1.value)).toEqual([cert]);
       expect(sign1.value.unprotectedHeader.keyId).toEqual(Uint8Array.of(9));
+      expect('verified' in sign1.value).toBe(false);
     }
+    const signatureProtectedHeader = cborEncode(
+      new Map<number, unknown>([
+        [1, -7],
+        [33, [cert]],
+      ])
+    );
     const signBytes = cborEncode([
       protectedHeader,
-      new Map<number, unknown>(),
+      new Map<number, unknown>([[4, Uint8Array.of(9)]]),
       payload,
-      [[new Uint8Array(), new Map<number, unknown>(), signature]],
+      [
+        [
+          signatureProtectedHeader,
+          new Map<number, unknown>([[4, Uint8Array.of(8)]]),
+          signature,
+        ],
+      ],
     ]);
     const sign = parseCoseSign(signBytes);
-    expect(sign.ok && sign.value.signatures[0]!.signature).toEqual(signature);
+    expect(sign.ok).toBe(true);
+    if (sign.ok) {
+      expect(sign.value.protectedHeader.algorithm).toBe(-7);
+      expect(sign.value.unprotectedHeader.keyId).toEqual(Uint8Array.of(9));
+      expect(sign.value.signatures[0]!.protectedHeader.algorithm).toBe(-7);
+      expect(sign.value.signatures[0]!.protectedHeader.x5chain).toEqual([cert]);
+      expect(sign.value.signatures[0]!.unprotectedHeader.keyId).toEqual(
+        Uint8Array.of(8)
+      );
+      expect(sign.value.signatures[0]!.signature).toEqual(signature);
+      expect(coseCertificates(sign.value.signatures[0]!)).toEqual([cert]);
+    }
     expect(parseCoseSign1(protectedHeader).ok).toBe(false);
     expect(parseCoseSign1(new Uint8Array([0xa0])).ok).toBe(false);
+  });
+
+  test('maps registered COSE algorithm numbers to their registry names', () => {
+    expect(coseAlgorithmName(-8)).toBe('EdDSA');
+    expect(coseAlgorithmName(-19)).toBe('Ed25519');
+    expect(coseAlgorithmName(-9)).toBe('ESP256');
+    expect(coseAlgorithmName(-53)).toBe('Ed448');
+    expect(coseAlgorithmName(-47)).toBe('ES256K');
+    expect(coseAlgorithmName(-17)).toBe('SHA-512/256');
+    expect(coseAlgorithmName(-18)).toBe('SHAKE128');
+    expect(coseAlgorithmName(-43)).toBe('SHA-384');
+    expect(coseAlgorithmName(-44)).toBe('SHA-512');
+    expect(coseAlgorithmName(24)).toBe('ChaCha20/Poly1305');
+    expect(coseAlgorithmName(999_999)).toBe('cose-alg-999999');
+    expect(coseAlgorithmName('custom')).toBe('custom');
+  });
+
+  test('propagates caller limits through COSE protected headers', () => {
+    const nestedHeader = cborEncode(
+      new Map<number, unknown>([[99, [[[[[0]]]]]]])
+    );
+    const depthSign1 = cborEncode([
+      nestedHeader,
+      new Map(),
+      null,
+      new Uint8Array(),
+    ]);
+    const depthLimited = parseCoseSign1(depthSign1, {
+      ...DEFAULT_LIMITS,
+      maxTreeDepth: 2,
+    });
+    expect(depthLimited.ok).toBe(false);
+    if (!depthLimited.ok) {
+      expect(depthLimited.error.code).toBe('LIMIT_EXCEEDED');
+    }
+
+    let nested: unknown = 0;
+    for (let index = 0; index < 20; index += 1) {
+      nested = [nested];
+    }
+    const nestedBytes = cborEncode(nested);
+    const nestedLimits = {...DEFAULT_LIMITS, maxTreeDepth: 3};
+    for (const result of [
+      parseCoseSign1(nestedBytes, nestedLimits),
+      parseCoseSign(nestedBytes, nestedLimits),
+    ]) {
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.code).toBe('LIMIT_EXCEEDED');
+      }
+    }
+
+    const payloadBytes = new Uint8Array(60);
+    const paddedProtected = cborEncode(
+      new Map<number, unknown>([
+        [99, payloadBytes],
+        [100, 'x'.repeat(50)],
+      ])
+    );
+    const sign1Bytes = cborEncode([
+      paddedProtected,
+      new Map(),
+      null,
+      new Uint8Array(),
+    ]);
+    const budgetLimited = parseCoseSign1(sign1Bytes, {
+      ...DEFAULT_LIMITS,
+      maxDecodedMetadataBytes: 150,
+    });
+    expect(budgetLimited.ok).toBe(false);
+    if (!budgetLimited.ok) {
+      expect(budgetLimited.error.code).toBe('LIMIT_EXCEEDED');
+    }
   });
 });
 

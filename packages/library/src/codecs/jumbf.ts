@@ -1,195 +1,18 @@
-import {decode as cborgDecode, Tokenizer} from 'cborg';
-import {isUint8Array} from '../core/bytes.ts';
-import {
-  DEFAULT_LIMITS,
-  createBudget,
-  consumeDecodedBytes,
-} from '../core/limits.ts';
-import {errorResult, ok} from '../core/result.ts';
+import type {LimitBudget} from '../core/limits.ts';
 import type {Limits, Result} from '../core/model.ts';
+import type {DecodedCbor} from './cbor.ts';
 
-export type DecodedCbor =
-  | undefined
-  | null
-  | boolean
-  | number
-  | bigint
-  | string
-  | Uint8Array
-  | Array<DecodedCbor>
-  | Map<DecodedCbor, DecodedCbor>;
+import {isUint8Array} from '../core/bytes.ts';
+import {DEFAULT_LIMITS, createBudget} from '../core/limits.ts';
+import {errorResult, ok} from '../core/result.ts';
+
+import {decodeCborWithBudget} from './cbor.ts';
+
+export type {DecodedCbor, DecodedCborSimple, DecodedCborTag} from './cbor.ts';
+export {decodeCbor} from './cbor.ts';
 
 function isDecodedMap(value: unknown): value is Map<DecodedCbor, DecodedCbor> {
   return Object.prototype.toString.call(value) === '[object Map]';
-}
-
-function isDecodedCbor(value: unknown): value is DecodedCbor {
-  const stack: Array<unknown> = [value];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (
-      current === undefined ||
-      current === null ||
-      typeof current === 'boolean' ||
-      typeof current === 'number' ||
-      typeof current === 'bigint' ||
-      typeof current === 'string' ||
-      isUint8Array(current)
-    ) {
-      continue;
-    }
-    if (Array.isArray(current)) {
-      for (const child of current) {
-        stack.push(child);
-      }
-      continue;
-    }
-    if (isDecodedMap(current)) {
-      for (const [key, child] of current) {
-        stack.push(key, child);
-      }
-      continue;
-    }
-    return false;
-  }
-  return true;
-}
-
-function validateCborValue(root: DecodedCbor, limits: Limits): Result<void> {
-  const budget = createBudget(limits);
-  const stack: Array<{value: DecodedCbor; depth: number}> = [
-    {value: root, depth: 0},
-  ];
-  let items = 0;
-  while (stack.length > 0) {
-    const item = stack.pop()!;
-    if (item.depth > limits.maxTreeDepth) {
-      return errorResult(
-        'LIMIT_EXCEEDED',
-        'CBOR tree depth exceeds maxTreeDepth.'
-      );
-    }
-    const value = item.value;
-    if (typeof value === 'string') {
-      if (value.length > limits.maxStringCodeUnits) {
-        return errorResult(
-          'LIMIT_EXCEEDED',
-          'A CBOR string exceeds maxStringCodeUnits.'
-        );
-      }
-    } else if (isUint8Array(value)) {
-      const bytes = consumeDecodedBytes(budget, value.byteLength, true);
-      if (!bytes.ok) {
-        return bytes;
-      }
-    } else if (Array.isArray(value)) {
-      items += value.length;
-      if (items > limits.maxCollectionItems) {
-        return errorResult(
-          'LIMIT_EXCEEDED',
-          'CBOR collection items exceed maxCollectionItems.'
-        );
-      }
-      for (const child of value) {
-        stack.push({value: child, depth: item.depth + 1});
-      }
-    } else if (isDecodedMap(value)) {
-      items += value.size * 2;
-      if (items > limits.maxCollectionItems) {
-        return errorResult(
-          'LIMIT_EXCEEDED',
-          'CBOR collection items exceed maxCollectionItems.'
-        );
-      }
-      for (const [key, child] of value) {
-        stack.push(
-          {value: key, depth: item.depth + 1},
-          {value: child, depth: item.depth + 1}
-        );
-      }
-    }
-  }
-  return ok(undefined);
-}
-
-/**
- * Strictly decodes one CBOR item. Definite and indefinite lengths are accepted.
- * Maps are returned as Map so non-string keys are not lost or coerced; the
- * caller may map string-keyed maps to CborValue for public convenience views.
- */
-export function decodeCbor(
-  bytes: Uint8Array,
-  limits: Limits = DEFAULT_LIMITS
-): Result<DecodedCbor> {
-  if (bytes.byteLength > limits.maxInputBytes) {
-    return errorResult('LIMIT_EXCEEDED', 'CBOR input exceeds maxInputBytes.');
-  }
-  let tokenLimitExceeded = false;
-  let tokenCount = 0;
-  try {
-    const tokenizer = new Tokenizer(bytes, {
-      allowIndefinite: true,
-      allowUndefined: true,
-      allowBigInt: true,
-      allowNaN: true,
-      allowInfinity: true,
-      strict: true,
-      rejectDuplicateMapKeys: true,
-      rejectInvalidUtf8: true,
-      useMaps: true,
-    });
-    const boundedTokenizer = {
-      done: () => tokenizer.done(),
-      pos: () => tokenizer.pos(),
-      next: () => {
-        tokenCount += 1;
-        if (tokenCount > limits.maxCollectionItems) {
-          tokenLimitExceeded = true;
-          throw new Error('CBOR token limit exceeded');
-        }
-        return tokenizer.next();
-      },
-    };
-    const decoded: unknown = cborgDecode(bytes, {
-      allowIndefinite: true,
-      allowUndefined: true,
-      allowBigInt: true,
-      allowNaN: true,
-      allowInfinity: true,
-      strict: true,
-      rejectDuplicateMapKeys: true,
-      rejectInvalidUtf8: true,
-      useMaps: true,
-      tokenizer: boundedTokenizer,
-    });
-    if (tokenLimitExceeded) {
-      return errorResult(
-        'LIMIT_EXCEEDED',
-        'CBOR token count exceeds maxCollectionItems.'
-      );
-    }
-    if (!isDecodedCbor(decoded)) {
-      return errorResult(
-        'CBOR_INVALID',
-        'CBOR decoded to a value outside the supported data model.'
-      );
-    }
-    const validated = validateCborValue(decoded, limits);
-    if (!validated.ok) {
-      return validated;
-    }
-    return ok(decoded);
-  } catch {
-    return tokenLimitExceeded
-      ? errorResult(
-          'LIMIT_EXCEEDED',
-          'CBOR token count exceeds maxCollectionItems.'
-        )
-      : errorResult(
-          'CBOR_INVALID',
-          'CBOR item is malformed or uses an unsupported value.'
-        );
-  }
 }
 
 export interface JumbfDescription {
@@ -447,18 +270,92 @@ export interface CoseSign {
 }
 
 const COSE_ALGORITHM_NAMES: Readonly<Record<number, string>> = {
-  [-7]: 'ES256',
-  [-35]: 'ES384',
-  [-36]: 'ES512',
-  [-37]: 'PS256',
-  [-38]: 'PS384',
-  [-39]: 'PS512',
-  [-257]: 'RS256',
-  [-258]: 'RS384',
+  [-65_535]: 'RS1',
+  [-65_534]: 'A128CTR',
+  [-65_533]: 'A192CTR',
+  [-65_532]: 'A256CTR',
+  [-65_531]: 'A128CBC',
+  [-65_530]: 'A192CBC',
+  [-65_529]: 'A256CBC',
+  [-268]: 'ESB512',
+  [-267]: 'ESB384',
+  [-266]: 'ESB320',
+  [-265]: 'ESB256',
+  [-264]: 'KT256',
+  [-263]: 'KT128',
+  [-262]: 'TurboSHAKE256',
+  [-261]: 'TurboSHAKE128',
+  [-260]: 'WalnutDSA',
   [-259]: 'RS512',
+  [-258]: 'RS384',
+  [-257]: 'RS256',
+  [-53]: 'Ed448',
+  [-52]: 'ESP512',
+  [-51]: 'ESP384',
+  [-50]: 'ML-DSA-87',
+  [-49]: 'ML-DSA-65',
+  [-48]: 'ML-DSA-44',
+  [-47]: 'ES256K',
+  [-46]: 'HSS-LMS',
+  [-45]: 'SHAKE256',
+  [-44]: 'SHA-512',
+  [-43]: 'SHA-384',
+  [-42]: 'RSAES-OAEP w/ SHA-512',
+  [-41]: 'RSAES-OAEP w/ SHA-256',
+  [-40]: 'RSAES-OAEP w/ RFC 8017 default parameters',
+  [-39]: 'PS512',
+  [-38]: 'PS384',
+  [-37]: 'PS256',
+  [-36]: 'ES512',
+  [-35]: 'ES384',
+  [-34]: 'ECDH-SS + A256KW',
+  [-33]: 'ECDH-SS + A192KW',
+  [-32]: 'ECDH-SS + A128KW',
+  [-31]: 'ECDH-ES + A256KW',
+  [-30]: 'ECDH-ES + A192KW',
+  [-29]: 'ECDH-ES + A128KW',
+  [-28]: 'ECDH-SS + HKDF-512',
+  [-27]: 'ECDH-SS + HKDF-256',
+  [-26]: 'ECDH-ES + HKDF-512',
+  [-25]: 'ECDH-ES + HKDF-256',
+  [-19]: 'Ed25519',
+  [-18]: 'SHAKE128',
+  [-17]: 'SHA-512/256',
   [-16]: 'SHA-256',
-  [-17]: 'SHA-384',
-  [-18]: 'SHA-512',
+  [-15]: 'SHA-256/64',
+  [-14]: 'SHA-1',
+  [-13]: 'direct+HKDF-AES-256',
+  [-12]: 'direct+HKDF-AES-128',
+  [-11]: 'direct+HKDF-SHA-512',
+  [-10]: 'direct+HKDF-SHA-256',
+  [-9]: 'ESP256',
+  [-8]: 'EdDSA',
+  [-7]: 'ES256',
+  [-6]: 'direct',
+  [-5]: 'A256KW',
+  [-4]: 'A192KW',
+  [-3]: 'A128KW',
+  [1]: 'A128GCM',
+  [2]: 'A192GCM',
+  [3]: 'A256GCM',
+  [4]: 'HMAC 256/64',
+  [5]: 'HMAC 256/256',
+  [6]: 'HMAC 384/384',
+  [7]: 'HMAC 512/512',
+  [10]: 'AES-CCM-16-64-128',
+  [11]: 'AES-CCM-16-64-256',
+  [12]: 'AES-CCM-64-64-128',
+  [13]: 'AES-CCM-64-64-256',
+  [14]: 'AES-MAC 128/64',
+  [15]: 'AES-MAC 256/64',
+  [24]: 'ChaCha20/Poly1305',
+  [25]: 'AES-MAC 128/128',
+  [26]: 'AES-MAC 256/128',
+  [30]: 'AES-CCM-16-128-128',
+  [31]: 'AES-CCM-16-128-256',
+  [32]: 'AES-CCM-64-128-128',
+  [33]: 'AES-CCM-64-128-256',
+  [34]: 'IV-GENERATION',
 };
 
 export function coseAlgorithmName(algorithm: number | string): string {
@@ -513,7 +410,11 @@ function headerFromCbor(value: DecodedCbor): Result<CoseHeader> {
   });
 }
 
-function parseProtectedHeader(bytes: DecodedCbor): Result<CoseHeader> {
+function parseProtectedHeader(
+  bytes: DecodedCbor,
+  limits: Limits,
+  budget: LimitBudget
+): Result<CoseHeader> {
   if (!isUint8Array(bytes)) {
     return errorResult(
       'COSE_INVALID',
@@ -523,8 +424,11 @@ function parseProtectedHeader(bytes: DecodedCbor): Result<CoseHeader> {
   if (bytes.byteLength === 0) {
     return ok({raw: new Map()});
   }
-  const decoded = decodeCbor(bytes);
+  const decoded = decodeCborWithBudget(bytes, limits, budget);
   if (!decoded.ok) {
+    if (decoded.error.code === 'LIMIT_EXCEEDED') {
+      return decoded;
+    }
     return errorResult(
       'COSE_INVALID',
       `COSE protected header does not decode: ${decoded.error.message}`
@@ -543,9 +447,12 @@ export function parseCoseSign1(
   bytes: Uint8Array,
   limits: Limits = DEFAULT_LIMITS
 ): Result<CoseSign1> {
-  const decoded = decodeCbor(bytes, limits);
+  const budget = createBudget(limits);
+  const decoded = decodeCborWithBudget(bytes, limits, budget);
   if (!decoded.ok) {
-    return errorResult('COSE_INVALID', decoded.error.message);
+    return decoded.error.code === 'LIMIT_EXCEEDED'
+      ? decoded
+      : errorResult('COSE_INVALID', decoded.error.message);
   }
   if (!Array.isArray(decoded.value) || decoded.value.length !== 4) {
     return errorResult(
@@ -553,7 +460,11 @@ export function parseCoseSign1(
       'COSE_Sign1 must be a four-element CBOR array.'
     );
   }
-  const protectedHeader = parseProtectedHeader(decoded.value[0]);
+  const protectedHeader = parseProtectedHeader(
+    decoded.value[0],
+    limits,
+    budget
+  );
   if (!protectedHeader.ok) {
     return protectedHeader;
   }
@@ -586,9 +497,12 @@ export function parseCoseSign(
   bytes: Uint8Array,
   limits: Limits = DEFAULT_LIMITS
 ): Result<CoseSign> {
-  const decoded = decodeCbor(bytes, limits);
+  const budget = createBudget(limits);
+  const decoded = decodeCborWithBudget(bytes, limits, budget);
   if (!decoded.ok) {
-    return errorResult('COSE_INVALID', decoded.error.message);
+    return decoded.error.code === 'LIMIT_EXCEEDED'
+      ? decoded
+      : errorResult('COSE_INVALID', decoded.error.message);
   }
   if (!Array.isArray(decoded.value) || decoded.value.length !== 4) {
     return errorResult(
@@ -596,7 +510,11 @@ export function parseCoseSign(
       'COSE_Sign must be a four-element CBOR array.'
     );
   }
-  const protectedHeader = parseProtectedHeader(decoded.value[0]);
+  const protectedHeader = parseProtectedHeader(
+    decoded.value[0],
+    limits,
+    budget
+  );
   if (!protectedHeader.ok) {
     return protectedHeader;
   }
@@ -627,7 +545,7 @@ export function parseCoseSign(
         'COSE signature structure must have three elements.'
       );
     }
-    const signatureProtected = parseProtectedHeader(item[0]);
+    const signatureProtected = parseProtectedHeader(item[0], limits, budget);
     if (!signatureProtected.ok) {
       return signatureProtected;
     }
