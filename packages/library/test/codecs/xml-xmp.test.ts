@@ -31,90 +31,411 @@ function utf16Bom(text: string, little: boolean): Uint8Array {
   return output;
 }
 
+function utf8WithBom(text: string): Uint8Array {
+  const body = encoder.encode(text);
+  const output = new Uint8Array(body.length + 3);
+  output.set([0xef, 0xbb, 0xbf], 0);
+  output.set(body, 3);
+  return output;
+}
+
 describe('XML enums and lossless ranges', () => {
   test('reads namespaces, attributes, entities and exact element ranges', () => {
-    const text =
-      '<?xml version="1.0" encoding="UTF-8"?><r:root xmlns:r="urn:root" xmlns="urn:default" a="1 &amp; 2"><child xml:lang="en">A &lt; B</child><!--keep--><![CDATA[X < Y]]></r:root>';
-    const parsed = parseXml(encoder.encode(text));
+    const text = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<?keep this?>',
+      '<!--top-->',
+      '<r:root xmlns:r="urn:root" xmlns="urn:default" a="1 &amp; 2" b=\'single "quoted"\'>',
+      '  <child xml:lang="en">A &lt; B<![CDATA[X < Y]]></child>',
+      '  <!--keep-->',
+      '  <empty />',
+      '</r:root>',
+    ].join('\n');
+    const source = encoder.encode(text);
+    const snapshot = source.slice();
+    const parsed = parseXml(source);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) {
       return;
     }
-    expect(parsed.value.root.namespaceUri).toBe('urn:root');
-    expect(
-      parsed.value.root.attributes.find((attribute) => attribute.qname === 'a')
-    ).toMatchObject({
+    const root = parsed.value.root;
+    const rootStart = text.indexOf('<r:root');
+    const rootEndTag = text.indexOf('</r:root>');
+    const rootStartTagEnd = text.indexOf('>', rootStart) + 1;
+    expect({
+      start: root.start,
+      end: root.end,
+      startTagEnd: root.startTagEnd,
+      endTagStart: root.endTagStart,
+      contentStart: root.contentStart,
+      contentEnd: root.contentEnd,
+      selfClosing: root.selfClosing,
+      depth: root.depth,
+      qname: root.qname,
+      prefix: root.prefix,
+      localName: root.localName,
+      namespaceUri: root.namespaceUri,
+    }).toEqual({
+      start: rootStart,
+      end: rootEndTag + '</r:root>'.length,
+      startTagEnd: rootStartTagEnd,
+      endTagStart: rootEndTag,
+      contentStart: rootStartTagEnd,
+      contentEnd: rootEndTag,
+      selfClosing: false,
+      depth: 0,
+      qname: 'r:root',
+      prefix: 'r',
+      localName: 'root',
+      namespaceUri: 'urn:root',
+    });
+
+    const child = root.children[0]!;
+    const childStart = text.indexOf('<child');
+    const childEndTag = text.indexOf('</child>');
+    const childStartTagEnd = text.indexOf('>', childStart) + 1;
+    expect({
+      start: child.start,
+      end: child.end,
+      startTagEnd: child.startTagEnd,
+      endTagStart: child.endTagStart,
+      contentStart: child.contentStart,
+      contentEnd: child.contentEnd,
+      selfClosing: child.selfClosing,
+      depth: child.depth,
+      localName: child.localName,
+      namespaceUri: child.namespaceUri,
+    }).toEqual({
+      start: childStart,
+      end: childEndTag + '</child>'.length,
+      startTagEnd: childStartTagEnd,
+      endTagStart: childEndTag,
+      contentStart: childStartTagEnd,
+      contentEnd: childEndTag,
+      selfClosing: false,
+      depth: 1,
+      localName: 'child',
+      namespaceUri: 'urn:default',
+    });
+
+    const empty = root.children[1]!;
+    expect(empty.selfClosing).toBe(true);
+    expect(empty.start).toBe(text.indexOf('<empty />'));
+    expect(empty.end).toBe(empty.start + '<empty />'.length);
+    expect(empty.startTagEnd).toBe(empty.end);
+    expect(empty.endTagStart).toBe(empty.end);
+    expect(empty.contentStart).toBe(empty.end);
+    expect(empty.contentEnd).toBe(empty.end);
+    expect(empty.depth).toBe(1);
+
+    const attributeA = root.attributes.find(
+      (attribute) => attribute.qname === 'a'
+    )!;
+    const attributeAStart = text.indexOf('a="1 &amp; 2"');
+    expect(attributeA).toMatchObject({
       qname: 'a',
       namespaceUri: '',
+      localName: 'a',
       value: '1 & 2',
+      quote: '"',
+      start: attributeAStart,
+      end: attributeAStart + 'a="1 &amp; 2"'.length,
+      valueStart: attributeAStart + 'a="'.length,
+      valueEnd: attributeAStart + 'a="1 &amp; 2'.length,
     });
-    const child = parsed.value.root.children[0]!;
-    expect(child.namespaceUri).toBe('urn:default');
+    const attributeB = root.attributes.find(
+      (attribute) => attribute.qname === 'b'
+    )!;
+    const attributeBStart = text.indexOf('b=\'single "quoted"\'');
+    expect(attributeB).toMatchObject({
+      qname: 'b',
+      namespaceUri: '',
+      localName: 'b',
+      value: 'single "quoted"',
+      quote: "'",
+      start: attributeBStart,
+      end: attributeBStart + 'b=\'single "quoted"\''.length,
+      valueStart: attributeBStart + "b='".length,
+      valueEnd: attributeBStart + 'b=\'single "quoted"'.length,
+    });
+    const language = child.attributes[0]!;
+    const languageStart = text.indexOf('xml:lang="en"', child.start);
+    expect(language).toMatchObject({
+      qname: 'xml:lang',
+      prefix: 'xml',
+      localName: 'lang',
+      namespaceUri: 'http://www.w3.org/XML/1998/namespace',
+      value: 'en',
+      quote: '"',
+      start: languageStart,
+      end: languageStart + 'xml:lang="en"'.length,
+      valueStart: languageStart + 'xml:lang="'.length,
+      valueEnd: languageStart + 'xml:lang="en'.length,
+    });
+
     expect(xmlTextContent(child, parsed.value)).toEqual({
       ok: true,
-      value: 'A < B',
+      value: 'A < BX < Y',
     });
+
+    const segment = child.textSegments[0]!;
+    expect(parsed.value.text.slice(segment.start, segment.end)).toBe(
+      'A &lt; B'
+    );
+    const replacement = escapeXmlText('New & <text>');
     const edited = replaceXmlStringRange(
       parsed.value,
-      child.textSegments[0]!.start,
-      child.textSegments[0]!.end,
-      escapeXmlText('New & <text>')
+      segment.start,
+      segment.end,
+      replacement
     );
     expect(edited.ok).toBe(true);
     if (!edited.ok) {
       return;
     }
+    const expectedText =
+      text.slice(0, segment.start) + replacement + text.slice(segment.end);
     const reparsed = parseXml(edited.value);
+    expect(reparsed.ok).toBe(true);
+    if (!reparsed.ok) {
+      return;
+    }
+    expect(reparsed.value.text).toBe(expectedText);
+    expect(reparsed.value.text).toContain('<?keep this?>');
+    expect(reparsed.value.text).toContain('<!--top-->');
+    expect(reparsed.value.text).toContain('<!--keep-->');
+    expect(reparsed.value.text).toContain('b=\'single "quoted"\'');
+    expect(reparsed.value.text).toContain('  <child xml:lang="en">');
+    expect(reparsed.value.text).toContain('<![CDATA[X < Y]]>');
     expect(
-      reparsed.ok &&
-        xmlTextContent(reparsed.value.root.children[0]!, reparsed.value)
+      xmlTextContent(reparsed.value.root.children[0]!, reparsed.value)
     ).toEqual({
       ok: true,
-      value: 'New & <text>',
+      value: 'New & <text>X < Y',
     });
+
+    const attributeText = escapeXmlAttribute('It"\'s & more', "'");
+    const editedAttribute = replaceXmlStringRange(
+      parsed.value,
+      attributeB.valueStart,
+      attributeB.valueEnd,
+      attributeText
+    );
+    expect(editedAttribute.ok).toBe(true);
+    if (!editedAttribute.ok) {
+      return;
+    }
+    const reparsedAttribute = parseXml(editedAttribute.value);
+    expect(reparsedAttribute.ok).toBe(true);
+    if (!reparsedAttribute.ok) {
+      return;
+    }
+    const editedB = reparsedAttribute.value.root.attributes.find(
+      (attribute) => attribute.qname === 'b'
+    )!;
+    expect(editedB.quote).toBe("'");
+    expect(editedB.value).toBe('It"\'s & more');
+    expect(reparsedAttribute.value.text).toBe(
+      text.slice(0, attributeB.valueStart) +
+        attributeText +
+        text.slice(attributeB.valueEnd)
+    );
+    expect(reparsedAttribute.value.text).toContain('<!--keep-->');
+    expect(reparsedAttribute.value.text).toContain('<![CDATA[X < Y]]>');
+    expect(parsed.value.source).toEqual(snapshot);
   });
 
-  test('honours UTF-16 BOMs and re-encodes edits in the same UTF-16 form', () => {
+  test('honours UTF-8 and UTF-16 encodings without changing BOMs or declaration', () => {
     for (const little of [true, false]) {
-      const bytes = utf16Bom(
-        '<?xml version="1.0" encoding="UTF-16"?><root xmlns="urn:x">你好</root>',
-        little
-      );
+      const sourceText =
+        '<?xml version="1.0" encoding="UTF-16"?><root xmlns="urn:x">你好</root>';
+      const bytes = utf16Bom(sourceText, little);
       const parsed = parseXml(bytes);
       expect(parsed.ok).toBe(true);
       if (!parsed.ok) {
         continue;
       }
-      expect(parsed.value.encoding.name).toBe(little ? 'utf16le' : 'utf16be');
-      expect(parsed.value.encoding.hasBom).toBe(true);
+      expect(parsed.value.encoding).toEqual({
+        name: little ? 'utf16le' : 'utf16be',
+        bomLength: 2,
+        hasBom: true,
+      });
+      const segment = parsed.value.root.textSegments[0]!;
+      expect(sourceText.slice(segment.start, segment.end)).toBe('你好');
+      const replacement = 'a😀世界';
       const edit = replaceXmlStringRange(
         parsed.value,
-        parsed.value.root.textSegments[0]!.start,
-        parsed.value.root.textSegments[0]!.end,
-        '世界'
+        segment.start,
+        segment.end,
+        replacement
       );
       expect(edit.ok).toBe(true);
-      if (edit.ok) {
-        expect(edit.value[0]).toBe(little ? 0xff : 0xfe);
-        expect(edit.value[1]).toBe(little ? 0xfe : 0xff);
-        const reparsed = parseXml(edit.value);
-        expect(
-          reparsed.ok && xmlTextContent(reparsed.value.root, reparsed.value)
-        ).toEqual({
-          ok: true,
-          value: '世界',
-        });
+      if (!edit.ok) {
+        continue;
       }
+      expect(edit.value[0]).toBe(little ? 0xff : 0xfe);
+      expect(edit.value[1]).toBe(little ? 0xfe : 0xff);
+      expect(edit.value.length).toBe(
+        bytes.length + (replacement.length - (segment.end - segment.start)) * 2
+      );
+      const reparsed = parseXml(edit.value);
+      expect(reparsed.ok).toBe(true);
+      if (!reparsed.ok) {
+        continue;
+      }
+      expect(reparsed.value.encoding).toEqual(parsed.value.encoding);
+      expect(reparsed.value.text).toBe(
+        sourceText.slice(0, segment.start) +
+          replacement +
+          sourceText.slice(segment.end)
+      );
+      expect(xmlTextContent(reparsed.value.root, reparsed.value)).toEqual({
+        ok: true,
+        value: replacement,
+      });
+    }
+
+    for (const little of [true, false]) {
+      const declaration = little ? 'UTF-16LE' : 'UTF-16BE';
+      const sourceText = `<?xml version="1.0" encoding="${declaration}"?><root>😀</root>`;
+      const bytes = encodeUtf16(sourceText, little);
+      const parsed = parseXml(bytes);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) {
+        continue;
+      }
+      expect(parsed.value.encoding).toEqual({
+        name: little ? 'utf16le' : 'utf16be',
+        bomLength: 0,
+        hasBom: false,
+      });
+      const segment = parsed.value.root.textSegments[0]!;
+      expect(sourceText.slice(segment.start, segment.end)).toBe('😀');
+      const edit = replaceXmlStringRange(
+        parsed.value,
+        segment.start,
+        segment.end,
+        'q'
+      );
+      expect(edit.ok).toBe(true);
+      if (!edit.ok) {
+        continue;
+      }
+      expect(edit.value.subarray(0, 2)).toEqual(
+        little ? Uint8Array.from([0x3c, 0x00]) : Uint8Array.from([0x00, 0x3c])
+      );
+      const reparsed = parseXml(edit.value);
+      expect(reparsed.ok).toBe(true);
+      if (!reparsed.ok) {
+        continue;
+      }
+      expect(reparsed.value.encoding).toEqual(parsed.value.encoding);
+      expect(reparsed.value.text).toBe(
+        sourceText.slice(0, segment.start) + 'q' + sourceText.slice(segment.end)
+      );
+      expect(xmlTextContent(reparsed.value.root, reparsed.value)).toEqual({
+        ok: true,
+        value: 'q',
+      });
+    }
+
+    for (const hasBom of [true, false]) {
+      const sourceText =
+        '<?xml version="1.0" encoding="UTF-8"?><root>café</root>';
+      const bytes = hasBom
+        ? utf8WithBom(sourceText)
+        : encoder.encode(sourceText);
+      const parsed = parseXml(bytes);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) {
+        continue;
+      }
+      expect(parsed.value.encoding).toEqual({
+        name: 'utf8',
+        bomLength: hasBom ? 3 : 0,
+        hasBom,
+      });
+      const segment = parsed.value.root.textSegments[0]!;
+      expect(sourceText.slice(segment.start, segment.end)).toBe('café');
+      const replacement = 'x😀y';
+      const edit = replaceXmlStringRange(
+        parsed.value,
+        segment.start,
+        segment.end,
+        replacement
+      );
+      expect(edit.ok).toBe(true);
+      if (!edit.ok) {
+        continue;
+      }
+      expect(edit.value.subarray(0, 3)).toEqual(
+        hasBom
+          ? Uint8Array.from([0xef, 0xbb, 0xbf])
+          : Uint8Array.from([0x3c, 0x3f, 0x78])
+      );
+      const reparsed = parseXml(edit.value);
+      expect(reparsed.ok).toBe(true);
+      if (!reparsed.ok) {
+        continue;
+      }
+      expect(reparsed.value.text).toBe(
+        sourceText.slice(0, segment.start) +
+          replacement +
+          sourceText.slice(segment.end)
+      );
+      expect(xmlTextContent(reparsed.value.root, reparsed.value)).toEqual({
+        ok: true,
+        value: replacement,
+      });
     }
   });
 
-  test('rejects DTDs, undeclared prefixes, malformed depth and XML declaration conflicts', () => {
+  test('rejects DTDs, undeclared prefixes, malformed names, XInclude, invalid bytes and limits', () => {
     const dtd = encoder.encode(
       '<!DOCTYPE root [<!ENTITY x "x">]><root>&x;</root>'
     );
     expect(parseXml(dtd)).toMatchObject({
       ok: false,
       error: {code: 'XML_DTD_FORBIDDEN'},
+    });
+    for (const malformed of ['<×/>', '<\u037e/>', '<a×b/>', '<1root/>']) {
+      expect(parseXml(encoder.encode(malformed))).toMatchObject({
+        ok: false,
+        error: {code: 'XML_INVALID'},
+      });
+    }
+    expect(parseXml(encoder.encode('<é/>')).ok).toBe(true);
+    const xinclude = [
+      '<root xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="file:///etc/passwd" parse="text"/></root>',
+      '<root xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="https://example.invalid/x"/></root>',
+    ];
+    for (const document of xinclude) {
+      expect(parseXml(encoder.encode(document))).toMatchObject({
+        ok: false,
+        error: {code: 'XML_XINCLUDE_FORBIDDEN'},
+      });
+    }
+    expect(parseXml(encoder.encode('<root>\u0000</root>'))).toMatchObject({
+      ok: false,
+      error: {code: 'XML_INVALID'},
+    });
+    expect(parseXml(encoder.encode('<root>&#X40;</root>'))).toMatchObject({
+      ok: false,
+      error: {code: 'XML_INVALID'},
+    });
+    expect(parseXml(encoder.encode('<root>&#x41;</root>'))).toMatchObject({
+      ok: true,
+    });
+    expect(parseXml(Uint8Array.from([0x3c, 0x72, 0xff, 0x3e]))).toMatchObject({
+      ok: false,
+      error: {code: 'TEXT_ENCODING_INVALID'},
+    });
+    const validUtf16 = utf16Bom('<root/>', true);
+    expect(
+      parseXml(validUtf16.subarray(0, validUtf16.length - 1))
+    ).toMatchObject({
+      ok: false,
+      error: {code: 'TEXT_ENCODING_INVALID'},
     });
     expect(parseXml(encoder.encode('<p:root/>')).ok).toBe(false);
     expect(parseXml(encoder.encode('<root><a></root>')).ok).toBe(false);
@@ -131,7 +452,127 @@ describe('XML enums and lossless ranges', () => {
       error: {code: 'XML_ENCODING_INVALID'},
     });
     expect(parseXml(encoder.encode('<root>&unknown;</root>')).ok).toBe(false);
+    const small = encoder.encode('<root>abc</root>');
+    expect(
+      parseXml(small, {...DEFAULT_LIMITS, maxInputBytes: small.length - 1})
+    ).toMatchObject({
+      ok: false,
+      error: {code: 'LIMIT_EXCEEDED'},
+    });
+    expect(
+      parseXml(small, {...DEFAULT_LIMITS, maxStringCodeUnits: 5})
+    ).toMatchObject({
+      ok: false,
+      error: {code: 'LIMIT_EXCEEDED'},
+    });
+    expect(
+      parseXml(encoder.encode('<a><b/></a>'), {
+        ...DEFAULT_LIMITS,
+        maxCollectionItems: 1,
+      })
+    ).toMatchObject({
+      ok: false,
+      error: {code: 'LIMIT_EXCEEDED'},
+    });
     expect(escapeXmlAttribute('a"b&c') === 'a&quot;b&amp;c').toBe(true);
+  });
+
+  test('rejects an edit that does not parse or changes content outside the replaced range', () => {
+    const source = encoder.encode('<root a="one"><child>text</child></root>');
+    const snapshot = source.slice();
+    const parsed = parseXml(source);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const segment = parsed.value.root.children[0]!.textSegments[0]!;
+    expect(
+      replaceXmlStringRange(parsed.value, segment.start, segment.end, 'a & b')
+    ).toMatchObject({ok: false, error: {code: 'XML_EDIT_VERIFY_FAILED'}});
+    expect(
+      replaceXmlStringRange(
+        parsed.value,
+        segment.start,
+        segment.end,
+        '<other/>'
+      )
+    ).toMatchObject({ok: false, error: {code: 'XML_EDIT_VERIFY_FAILED'}});
+    const attribute = parsed.value.root.attributes[0]!;
+    expect(
+      replaceXmlStringRange(
+        parsed.value,
+        attribute.valueStart,
+        attribute.valueEnd,
+        'a"b'
+      )
+    ).toMatchObject({ok: false, error: {code: 'XML_EDIT_VERIFY_FAILED'}});
+    expect(parsed.value.source).toEqual(snapshot);
+  });
+
+  test('accepts an equivalent value edit and rejects one that splits an entity', () => {
+    const parsed = parseXml(encoder.encode('<root>A&amp;B</root>'));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const segment = parsed.value.root.textSegments[0]!;
+    expect(parsed.value.text.slice(segment.start, segment.end)).toBe('A&amp;B');
+    const entityStart = segment.start + 1;
+    const edited = replaceXmlStringRange(
+      parsed.value,
+      entityStart,
+      entityStart + '&amp;'.length,
+      '&#38;'
+    );
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) {
+      return;
+    }
+    const reparsed = parseXml(edited.value);
+    expect(reparsed.ok).toBe(true);
+    if (!reparsed.ok) {
+      return;
+    }
+    expect(reparsed.value.text).toBe('<root>A&#38;B</root>');
+    expect(xmlTextContent(reparsed.value.root, reparsed.value)).toEqual({
+      ok: true,
+      value: 'A&B',
+    });
+    expect(
+      replaceXmlStringRange(parsed.value, entityStart + 1, entityStart + 4, 'x')
+    ).toMatchObject({ok: false, error: {code: 'XML_EDIT_VERIFY_FAILED'}});
+  });
+
+  test('concatenates text, CDATA and child content in document order', () => {
+    const parsed = parseXml(
+      encoder.encode(
+        '<root>a<one>b</one>c<![CDATA[d]]>e<two>f<![CDATA[g]]></two>h</root>'
+      )
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    expect(xmlTextContent(parsed.value.root, parsed.value)).toEqual({
+      ok: true,
+      value: 'abcdefgh',
+    });
+  });
+
+  test('reads many CDATA segments without losing content', () => {
+    const count = 4000;
+    const parsed = parseXml(
+      encoder.encode(`<root>${'<![CDATA[x]]>'.repeat(count)}</root>`)
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    expect(parsed.value.root.textSegments.length).toBe(count);
+    expect(xmlTextContent(parsed.value.root, parsed.value)).toEqual({
+      ok: true,
+      value: 'x'.repeat(count),
+    });
   });
 });
 

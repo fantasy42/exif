@@ -1,7 +1,9 @@
+import type {Diagnostic, Limits, Result} from '../core/model.ts';
+import type {XmlDocument, XmlElement} from './xml-types.ts';
+
 import {warning} from '../core/diagnostics.ts';
 import {DEFAULT_LIMITS} from '../core/limits.ts';
 import {errorResult, ok} from '../core/result.ts';
-import type {Diagnostic, Limits, Result} from '../core/model.ts';
 import {
   decodeUtf16,
   decodeUtf8,
@@ -9,300 +11,40 @@ import {
   encodeUtf8,
 } from '../core/values.ts';
 
+import {
+  buildXmlByteMap,
+  checkXmlDeclaredEncoding,
+  detectXmlEncoding,
+} from './xml-encoding.ts';
+import {
+  containsInvalidXmlCharacter,
+  decodeXmlAttribute,
+  decodeXmlText,
+  readXmlName,
+} from './xml-text.ts';
+import {
+  canonicalXmlElementOutsideRange,
+  canonicalXmlEquals,
+} from './xml-verify.ts';
+
 export const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace';
 export const XMLNS_NAMESPACE = 'http://www.w3.org/2000/xmlns/';
+export const XINCLUDE_NAMESPACE = 'http://www.w3.org/2001/XInclude';
 
-export interface XmlEncodingInfo {
-  name: 'utf8' | 'utf16le' | 'utf16be';
-  bomLength: number;
-  hasBom: boolean;
-}
+export type {
+  XmlAttribute,
+  XmlDocument,
+  XmlElement,
+  XmlEncodingInfo,
+  XmlTextSegment,
+} from './xml-types.ts';
 
-export interface XmlTextSegment {
-  kind: 'text' | 'cdata';
-  start: number;
-  end: number;
-}
-
-export interface XmlAttribute {
-  qname: string;
-  prefix?: string;
-  localName: string;
-  namespaceUri: string;
-  value: string;
-  valueStart: number;
-  valueEnd: number;
-  quote: '"' | "'";
-  start: number;
-  end: number;
-}
-
-export interface XmlElement {
-  qname: string;
-  prefix?: string;
-  localName: string;
-  namespaceUri: string;
-  start: number;
-  end: number;
-  startTagEnd: number;
-  endTagStart: number;
-  contentStart: number;
-  contentEnd: number;
-  selfClosing: boolean;
-  depth: number;
-  attributes: Array<XmlAttribute>;
-  children: Array<XmlElement>;
-  textSegments: Array<XmlTextSegment>;
-}
-
-export interface XmlDocument {
-  source: Uint8Array;
-  text: string;
-  encoding: XmlEncodingInfo;
-  /** Byte offset in `source` for each UTF-16 code-unit boundary in `text`. */
-  stringToByte: Int32Array;
-  root: XmlElement;
-  elements: Array<XmlElement>;
-  diagnostics: Array<Diagnostic>;
-}
-
-function nameStart(code: number): boolean {
-  return (
-    code === 0x5f ||
-    code === 0x3a ||
-    (code >= 0x41 && code <= 0x5a) ||
-    (code >= 0x61 && code <= 0x7a) ||
-    code >= 0xc0
-  );
-}
-
-function nameCode(code: number): boolean {
-  return (
-    nameStart(code) ||
-    code === 0x2d ||
-    code === 0x2e ||
-    (code >= 0x30 && code <= 0x39) ||
-    code === 0xb7
-  );
-}
-
-function validXmlCodePoint(code: number): boolean {
-  return (
-    code === 0x9 ||
-    code === 0xa ||
-    code === 0xd ||
-    (code >= 0x20 && code <= 0xd7_ff) ||
-    (code >= 0xe0_00 && code <= 0xff_fd) ||
-    (code >= 0x1_00_00 && code <= 0x10_ff_ff)
-  );
-}
-
-const PREDEFINED_ENTITIES: Readonly<Record<string, string>> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-};
-
-function decodeXmlEntities(raw: string): Result<string> {
-  let result = '';
-  for (let index = 0; index < raw.length; index += 1) {
-    const character = raw[index]!;
-    if (character !== '&') {
-      result += character;
-      continue;
-    }
-    const semicolon = raw.indexOf(';', index + 1);
-    if (semicolon === -1) {
-      return errorResult(
-        'XML_INVALID',
-        'An entity reference is missing its semicolon.'
-      );
-    }
-    const entity = raw.slice(index + 1, semicolon);
-    if (entity.startsWith('#x') || entity.startsWith('#X')) {
-      if (!/^[0-9a-fA-F]+$/.test(entity.slice(2))) {
-        return errorResult(
-          'XML_INVALID',
-          'A numeric character reference is malformed.'
-        );
-      }
-      const codePoint = Number.parseInt(entity.slice(2), 16);
-      if (!validXmlCodePoint(codePoint)) {
-        return errorResult(
-          'XML_INVALID',
-          'A character reference is not a valid XML code point.'
-        );
-      }
-      result += String.fromCodePoint(codePoint);
-    } else if (entity.startsWith('#')) {
-      if (!/^[0-9]+$/.test(entity.slice(1))) {
-        return errorResult(
-          'XML_INVALID',
-          'A numeric character reference is malformed.'
-        );
-      }
-      const codePoint = Number.parseInt(entity.slice(1), 10);
-      if (!validXmlCodePoint(codePoint)) {
-        return errorResult(
-          'XML_INVALID',
-          'A character reference is not a valid XML code point.'
-        );
-      }
-      result += String.fromCodePoint(codePoint);
-    } else {
-      const replacement = PREDEFINED_ENTITIES[entity];
-      if (replacement === undefined) {
-        return errorResult(
-          'XML_ENTITY_UNKNOWN',
-          `Entity "&${entity};" is not predefined; DTD entities are forbidden.`
-        );
-      }
-      result += replacement;
-    }
-    index = semicolon;
-  }
-  return ok(result);
-}
-
-export function decodeXmlText(raw: string): Result<string> {
-  return decodeXmlEntities(raw.replaceAll(/\r\n?/gu, '\n'));
-}
-
-export function decodeXmlAttribute(raw: string): Result<string> {
-  const normalized = raw
-    .replaceAll(/\r\n?/gu, '\n')
-    .replaceAll(/[\t\n]/gu, ' ');
-  return decodeXmlEntities(normalized);
-}
-
-function buildByteMap(text: string, encoding: XmlEncodingInfo): Int32Array {
-  const map = new Int32Array(text.length + 1);
-  let cursor = encoding.bomLength;
-  if (encoding.name !== 'utf8') {
-    for (let index = 0; index <= text.length; index += 1) {
-      map[index] = cursor + index * 2;
-    }
-    return map;
-  }
-  let index = 0;
-  while (index < text.length) {
-    const codePoint = text.codePointAt(index)!;
-    const units = codePoint > 0xff_ff ? 2 : 1;
-    const byteLength =
-      codePoint <= 0x7f
-        ? 1
-        : codePoint <= 0x7_ff
-          ? 2
-          : codePoint <= 0xff_ff
-            ? 3
-            : 4;
-    map[index] = cursor;
-    for (let extra = 1; extra < units; extra += 1) {
-      map[index + extra] = cursor;
-    }
-    cursor += byteLength;
-    index += units;
-  }
-  map[text.length] = cursor;
-  return map;
-}
-
-function detectEncoding(bytes: Uint8Array): {
-  info: XmlEncodingInfo;
-  body: Uint8Array;
-} {
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-    return {
-      info: {name: 'utf8', bomLength: 3, hasBom: true},
-      body: bytes.subarray(3),
-    };
-  }
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) {
-    return {
-      info: {name: 'utf16le', bomLength: 2, hasBom: true},
-      body: bytes.subarray(2),
-    };
-  }
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) {
-    return {
-      info: {name: 'utf16be', bomLength: 2, hasBom: true},
-      body: bytes.subarray(2),
-    };
-  }
-  if (
-    bytes[0] === 0x3c &&
-    bytes[1] === 0x00 &&
-    bytes[2] === 0x3f &&
-    bytes[3] === 0x00
-  ) {
-    return {
-      info: {name: 'utf16le', bomLength: 0, hasBom: false},
-      body: bytes,
-    };
-  }
-  if (
-    bytes[0] === 0x00 &&
-    bytes[1] === 0x3c &&
-    bytes[2] === 0x00 &&
-    bytes[3] === 0x3f
-  ) {
-    return {
-      info: {name: 'utf16be', bomLength: 0, hasBom: false},
-      body: bytes,
-    };
-  }
-  return {
-    info: {name: 'utf8', bomLength: 0, hasBom: false},
-    body: bytes,
-  };
-}
-
-function checkDeclaredEncoding(
-  text: string,
-  detected: XmlEncodingInfo
-): Result<void> {
-  const declaration = /^<\?xml\s+([\s\S]*?)\?>/.exec(text);
-  if (!declaration) {
-    return ok(undefined);
-  }
-  const encodingMatch = /\bencoding\s*=\s*("([^"]*)"|'([^']*)')/.exec(
-    declaration[1]!
-  );
-  if (!encodingMatch) {
-    return ok(undefined);
-  }
-  const declared = (encodingMatch[2] ?? encodingMatch[3] ?? '').toLowerCase();
-  const normalizedDeclared = declared.replaceAll('-', '');
-  const compatible =
-    (normalizedDeclared === 'utf8' && detected.name === 'utf8') ||
-    ((normalizedDeclared === 'utf16' || normalizedDeclared === 'utf16le') &&
-      detected.name === 'utf16le') ||
-    ((normalizedDeclared === 'utf16' || normalizedDeclared === 'utf16be') &&
-      detected.name === 'utf16be');
-  if (!compatible) {
-    return errorResult(
-      'XML_ENCODING_INVALID',
-      `XML declaration encoding "${declared}" contradicts the byte encoding ${detected.name}.`
-    );
-  }
-  return ok(undefined);
-}
-
-function readName(
-  text: string,
-  start: number
-): {name: string; end: number} | null {
-  if (start >= text.length || !nameStart(text.charCodeAt(start))) {
-    return null;
-  }
-  let end = start + 1;
-  while (end < text.length && nameCode(text.charCodeAt(end))) {
-    end += 1;
-  }
-  return {name: text.slice(start, end), end};
-}
+export {
+  decodeXmlAttribute,
+  decodeXmlText,
+  escapeXmlAttribute,
+  escapeXmlText,
+} from './xml-text.ts';
 
 function resolveQName(
   qname: string,
@@ -377,7 +119,7 @@ export function parseXml(
       `XML input is ${bytes.byteLength} bytes; maxInputBytes is ${limits.maxInputBytes}.`
     );
   }
-  const detected = detectEncoding(bytes);
+  const detected = detectXmlEncoding(bytes);
   const decoded =
     detected.info.name === 'utf8'
       ? decodeUtf8(detected.body)
@@ -392,7 +134,13 @@ export function parseXml(
       `XML text exceeds maxStringCodeUnits (${limits.maxStringCodeUnits}).`
     );
   }
-  const declared = checkDeclaredEncoding(text, detected.info);
+  if (containsInvalidXmlCharacter(text)) {
+    return errorResult(
+      'XML_INVALID',
+      'XML contains a character outside the XML character range.'
+    );
+  }
+  const declared = checkXmlDeclaredEncoding(text, detected.info);
   if (!declared.ok) {
     return declared;
   }
@@ -401,10 +149,8 @@ export function parseXml(
   const stack: Array<MutableElement> = [];
   const document: {
     root?: XmlElement;
-    encounteredElement?: XmlElement;
     seenElement: boolean;
-    openRoot: boolean;
-  } = {seenElement: false, openRoot: false};
+  } = {seenElement: false};
   let index = text.startsWith('\ufeff') ? 1 : 0;
   if (index === 1) {
     diagnostics.push(
@@ -495,7 +241,7 @@ export function parseXml(
         );
       }
       if (text.startsWith('</', index)) {
-        const name = readName(text, index + 2);
+        const name = readXmlName(text, index + 2);
         if (!name) {
           return errorResult('XML_INVALID', 'An end tag has no valid name.');
         }
@@ -518,7 +264,7 @@ export function parseXml(
       }
 
       const start = index;
-      const name = readName(text, index + 1);
+      const name = readXmlName(text, index + 1);
       if (!name) {
         return errorResult('XML_INVALID', 'A start tag has no valid name.');
       }
@@ -543,7 +289,7 @@ export function parseXml(
           cursor += 1;
           break;
         }
-        const attrName = readName(text, cursor);
+        const attrName = readXmlName(text, cursor);
         if (!attrName) {
           return errorResult(
             'XML_INVALID',
@@ -628,6 +374,12 @@ export function parseXml(
       if (!resolvedName.ok) {
         return resolvedName;
       }
+      if (resolvedName.value.namespaceUri === XINCLUDE_NAMESPACE) {
+        return errorResult(
+          'XML_XINCLUDE_FORBIDDEN',
+          'XInclude elements are forbidden.'
+        );
+      }
       if (stack.length === 0) {
         if (document.seenElement) {
           return errorResult(
@@ -669,6 +421,12 @@ export function parseXml(
         const attributeName = resolveQName(raw.qname, scope, true);
         if (!attributeName.ok) {
           return attributeName;
+        }
+        if (attributeName.value.namespaceUri === XINCLUDE_NAMESPACE) {
+          return errorResult(
+            'XML_XINCLUDE_FORBIDDEN',
+            'XInclude attributes are forbidden.'
+          );
         }
         const duplicateKey = `${attributeName.value.namespaceUri}\u0000${attributeName.value.localName}`;
         if (seenAttributeNames.has(duplicateKey)) {
@@ -725,16 +483,17 @@ export function parseXml(
     source: bytes,
     text,
     encoding: detected.info,
-    stringToByte: buildByteMap(text, detected.info),
+    stringToByte: buildXmlByteMap(text, detected.info),
     root: document.root,
     elements,
     diagnostics,
+    limits,
   });
 }
 
 function decodeSegment(
   sourceText: string,
-  segment: XmlTextSegment
+  segment: {kind: 'text' | 'cdata'; start: number; end: number}
 ): Result<string> {
   return segment.kind === 'cdata'
     ? ok(sourceText.slice(segment.start, segment.end))
@@ -747,71 +506,39 @@ export function xmlTextContent(
 ): Result<string> {
   const parts: Array<string> = [];
   const visit = (node: XmlElement): Result<void> => {
-    const items: Array<
-      | {kind: 'text'; start: number; end: number}
-      | {kind: 'element'; start: number; element: XmlElement}
-    > = [
-      ...node.textSegments.map((segment) => ({
-        kind: 'text' as const,
-        start: segment.start,
-        end: segment.end,
-      })),
-      ...node.children.map((child) => ({
-        kind: 'element' as const,
-        start: child.start,
-        element: child,
-      })),
-    ].sort((left, right) => left.start - right.start);
-    for (const item of items) {
-      if (item.kind === 'element') {
-        const result = visit(item.element);
+    let segmentIndex = 0;
+    let childIndex = 0;
+    while (
+      segmentIndex < node.textSegments.length ||
+      childIndex < node.children.length
+    ) {
+      const segment = node.textSegments[segmentIndex];
+      const child = node.children[childIndex];
+      if (
+        child !== undefined &&
+        (segment === undefined || child.start < segment.start)
+      ) {
+        const result = visit(child);
         if (!result.ok) {
           return result;
         }
-      } else {
-        const segment = node.textSegments.find(
-          (candidate) =>
-            candidate.start === item.start && candidate.end === item.end
-        );
-        if (!segment) {
-          continue;
-        }
-        const decoded = decodeSegment(document.text, segment);
-        if (!decoded.ok) {
-          return decoded;
-        }
-        parts.push(decoded.value);
+        childIndex += 1;
+        continue;
       }
+      if (segment === undefined) {
+        break;
+      }
+      const decoded = decodeSegment(document.text, segment);
+      if (!decoded.ok) {
+        return decoded;
+      }
+      parts.push(decoded.value);
+      segmentIndex += 1;
     }
     return ok(undefined);
   };
   const visited = visit(element);
   return visited.ok ? ok(parts.join('')) : visited;
-}
-
-export function escapeXmlText(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('\r', '&#13;');
-}
-
-export function escapeXmlAttribute(
-  value: string,
-  quote: '"' | "'" = '"'
-): string {
-  let result = value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('\r', '&#13;')
-    .replaceAll('\n', '&#10;')
-    .replaceAll('	', '&#9;');
-  result =
-    quote === '"'
-      ? result.replaceAll('"', '&quot;')
-      : result.replaceAll("'", '&apos;');
-  return result;
 }
 
 export function replaceXmlStringRange(
@@ -844,5 +571,50 @@ export function replaceXmlStringRange(
   output.set(document.source.subarray(0, byteStart), 0);
   output.set(encoded, byteStart);
   output.set(document.source.subarray(byteEnd), byteStart + encoded.length);
+  const reparsed = parseXml(output, document.limits);
+  if (!reparsed.ok) {
+    return errorResult(
+      'XML_EDIT_VERIFY_FAILED',
+      `Edited XML does not parse: ${reparsed.error.message}`
+    );
+  }
+  const expectedText =
+    document.text.slice(0, start) + replacement + document.text.slice(end);
+  if (reparsed.value.text !== expectedText) {
+    return errorResult(
+      'XML_EDIT_VERIFY_FAILED',
+      'Edited XML text does not match the requested range replacement.'
+    );
+  }
+  const originalTree = canonicalXmlElementOutsideRange(
+    document.root,
+    document,
+    start,
+    end
+  );
+  if (!originalTree.ok) {
+    return errorResult(
+      'XML_EDIT_VERIFY_FAILED',
+      `The original XML tree cannot be compared around the edit: ${originalTree.error.message}`
+    );
+  }
+  const editedTree = canonicalXmlElementOutsideRange(
+    reparsed.value.root,
+    reparsed.value,
+    start,
+    start + replacement.length
+  );
+  if (!editedTree.ok) {
+    return errorResult(
+      'XML_EDIT_VERIFY_FAILED',
+      `The edited XML tree cannot be compared around the edit: ${editedTree.error.message}`
+    );
+  }
+  if (!canonicalXmlEquals(originalTree.value, editedTree.value)) {
+    return errorResult(
+      'XML_EDIT_VERIFY_FAILED',
+      'Edited XML changes expanded names or values outside the replaced range.'
+    );
+  }
   return ok(output);
 }
