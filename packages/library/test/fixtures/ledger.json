@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "id": "jpeg-slice-basic",
+      "generator": "jpegSliceBasic",
+      "source": "test/fixtures/generators.ts, deterministic synthetic bytes",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "aedc1f95a2a169756ad9c8e50e40cfb0da9c3e9a316d0c82303dcded319af87b",
+      "format": "jpeg",
+      "variant": "jpeg-slice-disposable",
+      "producer": "library test fixture generator 1",
+      "synthetic": true,
+      "exercises": [
+        "EXIF APP1 camera.make through the disposable slice",
+        "unrelated EXIF orientation preservation",
+        "JPEG scan bytes including FF00 stuffing and an RST0 marker",
+        "inspect, planEdit and applyPlan model flow"
+      ]
+    },
+    {
+      "id": "jpeg-slice-without-exif",
+      "generator": "jpegSliceWithoutExif",
+      "source": "test/fixtures/generators.ts, deterministic synthetic bytes",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "adc46213b95af3a5ccef26d7601f17002e8ab600fade1eefbadc20902588dc80",
+      "format": "jpeg",
+      "variant": "jpeg-slice-disposable",
+      "producer": "library test fixture generator 1",
+      "synthetic": true,
+      "exercises": [
+        "absent field add chooses the documented EXIF APP1 home",
+        "new APP1 after the existing JFIF APP0",
+        "clean plan is not claimed by the disposable slice"
+      ]
+    }
+  ]
+}
