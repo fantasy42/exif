@@ -1,8 +1,9 @@
+import type {FieldId} from './registry.ts';
+
+import {LIBRARY_VERSION} from '../version.ts';
 import {canonicalJson} from './canonical.ts';
 import {sha256Hex} from './sha256.ts';
 import {encodeUtf8} from './values.ts';
-import {LIBRARY_VERSION} from '../version.ts';
-import type {FieldId} from './registry.ts';
 
 /**
  * Canonical-location ids depend on library version, subject, field and the

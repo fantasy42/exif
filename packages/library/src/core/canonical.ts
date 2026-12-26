@@ -6,17 +6,18 @@ const BASE64_ALPHABET =
 
 export function base64(bytes: Uint8Array): string {
   let result = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i]!;
-    const b = bytes[i + 1];
-    const c = bytes[i + 2];
-    result += BASE64_ALPHABET[a >>> 2]!;
-    result += BASE64_ALPHABET[((a & 3) << 4) | ((b ?? 0) >>> 4)]!;
+  for (let index = 0; index < bytes.length; index += 3) {
+    const firstByte = bytes[index]!;
+    const secondByte = bytes[index + 1];
+    const thirdByte = bytes[index + 2];
+    result += BASE64_ALPHABET[firstByte >>> 2]!;
     result +=
-      b === undefined
+      BASE64_ALPHABET[((firstByte & 3) << 4) | ((secondByte ?? 0) >>> 4)]!;
+    result +=
+      secondByte === undefined
         ? '='
-        : BASE64_ALPHABET[((b & 15) << 2) | ((c ?? 0) >>> 6)]!;
-    result += c === undefined ? '=' : BASE64_ALPHABET[c & 63]!;
+        : BASE64_ALPHABET[((secondByte & 15) << 2) | ((thirdByte ?? 0) >>> 6)]!;
+    result += thirdByte === undefined ? '=' : BASE64_ALPHABET[thirdByte & 63]!;
   }
   return result;
 }

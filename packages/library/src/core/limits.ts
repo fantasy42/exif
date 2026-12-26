@@ -1,6 +1,7 @@
+import type {Bytes, Limits, Result} from './model.ts';
+
 import {error} from './diagnostics.ts';
 import {ok} from './result.ts';
-import type {Bytes, Limits, Result} from './model.ts';
 
 export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   maxInputBytes: 536_870_912,

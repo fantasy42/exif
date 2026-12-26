@@ -1,4 +1,9 @@
-import {describe, expect, test} from 'vite-plus/test';
+import {describe, expect, test, vi} from 'vite-plus/test';
+import {
+  applyPlanWithAdapter,
+  inspectWithAdapter,
+  planEditWithAdapter,
+} from '../../src/core/api.ts';
 import {canonicalJson, base64} from '../../src/core/canonical.ts';
 import {sha256Hex} from '../../src/core/sha256.ts';
 import {
@@ -41,6 +46,7 @@ import {
   encodeExifFlash,
   encodeExifUserComment,
   encodePdfDocEncoding,
+  encodeUtf8,
   formatExifDateTime,
   formatExifOffset,
   formatGpsDate,
@@ -61,12 +67,16 @@ import {
   shutterSpeedToApex,
 } from '../../src/core/values.ts';
 import {
+  computePlanDigest,
+  makeEditPlan,
   normalizeEditRequest,
   normalizeValueInput,
   selectOccurrences,
   typedValuesEqual,
 } from '../../src/core/planning.ts';
 import {makeOccurrenceId} from '../../src/core/ids.ts';
+import {LIBRARY_VERSION} from '../../src/version.ts';
+import {JPEG_SLICE_ADAPTER, buildSliceJpeg} from '../support/jpeg-slice.ts';
 import type {FieldView, Occurrence} from '../../src/core/model.ts';
 
 function makeOccurrence(id: string): Occurrence {
@@ -110,14 +120,64 @@ describe('sha256 and canonical plan identity', () => {
       canonicalJson(cycle);
     }).toThrow(TypeError);
   });
+
+  test('plan digest hashes the canonical plan without planDigest', () => {
+    const plan = makeEditPlan({
+      kind: 'edit',
+      format: 'jpeg',
+      inputDigest: '0'.repeat(64),
+      libraryVersion: LIBRARY_VERSION,
+      request: {changes: []},
+      options: {
+        limits: {...DEFAULT_LIMITS},
+        diagnosticsLevel: 'default',
+        keepInvalidatedProofs: false,
+      },
+      draft: {
+        operations: [],
+        plannedRemoved: [],
+        plannedRetained: [],
+        effects: [],
+        diagnostics: [],
+        blockers: [],
+      },
+    });
+    const {planDigest, ...withoutDigest} = plan;
+    expect(planDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(planDigest).toBe(
+      sha256Hex(encodeUtf8(canonicalJson(withoutDigest)))
+    );
+    expect(planDigest).toBe(computePlanDigest(withoutDigest));
+    expect(
+      sha256Hex(encodeUtf8(canonicalJson({...withoutDigest, planDigest})))
+    ).not.toBe(planDigest);
+  });
 });
 
 describe('limits', () => {
   test('resolves defaults and rejects non-positive budgets', () => {
+    const expectedDefaults = {
+      maxInputBytes: 536_870_912,
+      maxDecodedMetadataBytes: 134_217_728,
+      maxSingleDecodedValueBytes: 67_108_864,
+      maxContainerEntries: 200_000,
+      maxTreeDepth: 64,
+      maxXmlDepth: 256,
+      maxCollectionItems: 1_000_000,
+      maxStringCodeUnits: 8_000_000,
+      maxC2paManifests: 256,
+      maxPdfRevisions: 10_000,
+      maxOutputBytes: 786_432_000,
+      maxAddedMetadataBytes: 134_217_728,
+      maxPlanOperations: 250_000,
+    };
     const defaults = resolveLimits();
-    expect(defaults.ok && defaults.value).toEqual(DEFAULT_LIMITS);
+    expect(defaults.ok && defaults.value).toEqual(expectedDefaults);
     const raised = resolveLimits({maxInputBytes: 1024});
-    expect(raised.ok && raised.value.maxInputBytes).toBe(1024);
+    expect(raised.ok && raised.value).toEqual({
+      ...expectedDefaults,
+      maxInputBytes: 1024,
+    });
     for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       const result = resolveLimits({maxInputBytes: bad});
       expect(result.ok).toBe(false);
@@ -140,6 +200,16 @@ describe('limits', () => {
     };
     expect(checkInputBytes(new Uint8Array(11), limits).ok).toBe(false);
     expect(checkInputBytes(new Uint8Array(10), limits).ok).toBe(true);
+
+    const singleValueBudget = createBudget(limits);
+    const singleValueExceeded = consumeDecodedBytes(singleValueBudget, 7, true);
+    expect(singleValueExceeded.ok).toBe(false);
+    if (!singleValueExceeded.ok) {
+      expect(singleValueExceeded.error.code).toBe('LIMIT_EXCEEDED');
+    }
+    expect(singleValueBudget.decodedBytes).toBe(0);
+    expect(consumeDecodedBytes(singleValueBudget, 6, true).ok).toBe(true);
+
     const budget = createBudget(limits);
     expect(consumeDecodedBytes(budget, 6, true).ok).toBe(true);
     expect(consumeDecodedBytes(budget, 6, true).ok).toBe(false);
@@ -1467,17 +1537,10 @@ describe('request normalization and selection', () => {
     ).toBe(false);
   });
 
-  test('canonical occurrence ids depend on location, not input bytes', () => {
-    const first = makeOccurrenceId(
-      'root',
-      'camera.make',
-      'jpeg:app1:exif/ifd0/0x010F'
-    );
-    const second = makeOccurrenceId(
-      'root',
-      'camera.make',
-      'jpeg:app1:exif/ifd0/0x010F'
-    );
+  test('canonical occurrence ids depend on location, not input bytes', async () => {
+    const location = 'jpeg:app1:exif/ifd0/0x010F';
+    const first = makeOccurrenceId('root', 'camera.make', location);
+    const second = makeOccurrenceId('root', 'camera.make', location);
     const other = makeOccurrenceId(
       'root',
       'camera.make',
@@ -1486,5 +1549,89 @@ describe('request normalization and selection', () => {
     expect(first).toBe(second);
     expect(first).not.toBe(other);
     expect(first).toMatch(/^occ_[0-9a-f]{64}$/);
+    expect(makeOccurrenceId('embedded', 'camera.make', location)).not.toBe(
+      first
+    );
+    expect(makeOccurrenceId('root', 'camera.model', location)).not.toBe(first);
+    const english = makeOccurrenceId('root', 'camera.make', location, 'en');
+    expect(english).toBe(
+      makeOccurrenceId('root', 'camera.make', location, 'en')
+    );
+    expect(english).not.toBe(first);
+    expect(makeOccurrenceId('root', 'camera.make', location, 'fr')).not.toBe(
+      english
+    );
+
+    const firstInput = buildSliceJpeg({make: 'First Camera'});
+    const secondInput = buildSliceJpeg({make: 'Second Camera'});
+    const firstInspection = await inspectWithAdapter(
+      firstInput,
+      undefined,
+      JPEG_SLICE_ADAPTER
+    );
+    const secondInspection = await inspectWithAdapter(
+      secondInput,
+      undefined,
+      JPEG_SLICE_ADAPTER
+    );
+    expect(firstInspection.ok).toBe(true);
+    expect(secondInspection.ok).toBe(true);
+    if (!firstInspection.ok || !secondInspection.ok) {
+      return;
+    }
+    const inspectedId =
+      firstInspection.value.subjects[0]!.fields[0]!.occurrences[0]!.id;
+    expect(inspectedId).toBe(first);
+    expect(
+      secondInspection.value.subjects[0]!.fields[0]!.occurrences[0]!.id
+    ).toBe(inspectedId);
+
+    const plan = await planEditWithAdapter(
+      firstInput,
+      {changes: [{op: 'set', field: 'camera.make', value: 'Renamed Camera'}]},
+      undefined,
+      JPEG_SLICE_ADAPTER
+    );
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) {
+      return;
+    }
+    expect(plan.value.operations[0]!.occurrence).toBe(inspectedId);
+    const applied = await applyPlanWithAdapter(
+      firstInput,
+      plan.value,
+      undefined,
+      JPEG_SLICE_ADAPTER
+    );
+    expect(applied.ok).toBe(true);
+    if (!applied.ok) {
+      return;
+    }
+    const afterInspection = await inspectWithAdapter(
+      applied.value.output,
+      undefined,
+      JPEG_SLICE_ADAPTER
+    );
+    expect(afterInspection.ok).toBe(true);
+    if (!afterInspection.ok) {
+      return;
+    }
+    expect(
+      afterInspection.value.subjects[0]!.fields[0]!.occurrences[0]!.id
+    ).toBe(inspectedId);
+
+    vi.resetModules();
+    vi.doMock('../../src/version.ts', () => ({
+      LIBRARY_VERSION: `${LIBRARY_VERSION}-other`,
+    }));
+    try {
+      const otherVersion = await import('../../src/core/ids.ts');
+      expect(
+        otherVersion.makeOccurrenceId('root', 'camera.make', location)
+      ).not.toBe(first);
+    } finally {
+      vi.doUnmock('../../src/version.ts');
+      vi.resetModules();
+    }
   });
 });
