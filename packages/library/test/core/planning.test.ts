@@ -1,21 +1,27 @@
+import type {FormatAdapter, PlanDraft} from '../../src/core/adapter.ts';
+import type {EditPlan, Inspection, WriteReport} from '../../src/core/model.ts';
+
 import {describe, expect, test} from 'vite-plus/test';
+
+import {decodeTiffIntegers, parseTiff} from '../../src/codecs/exif-tiff.ts';
 import {
   applyPlanWithAdapter,
+  applyPlanWithAdapters,
   inspectWithAdapter,
+  inspectWithAdapters,
   planCleanWithAdapter,
+  planCleanWithAdapters,
   planEditWithAdapter,
+  planEditWithAdapters,
 } from '../../src/core/api.ts';
-import type {FormatAdapter, PlanDraft} from '../../src/core/adapter.ts';
 import {canonicalJson} from '../../src/core/canonical.ts';
 import {makeOccurrenceId} from '../../src/core/ids.ts';
+import {errorResult, ok} from '../../src/core/result.ts';
 import {
   SLICE_SCOPE,
   JPEG_SLICE_ADAPTER,
   buildSliceJpeg,
 } from '../support/jpeg-slice.ts';
-import {decodeTiffIntegers, parseTiff} from '../../src/codecs/exif-tiff.ts';
-import {errorResult, ok} from '../../src/core/result.ts';
-import type {EditPlan, Inspection, WriteReport} from '../../src/core/model.ts';
 
 function exifTiff(bytes: Uint8Array): Uint8Array {
   for (let index = 0; index + 10 < bytes.length; index += 1) {
@@ -65,6 +71,34 @@ function assumeOk<T>(
     throw new Error(result.error.message);
   }
   return result.value;
+}
+
+function inspectWithInvalidOptions(
+  input: Uint8Array,
+  options: unknown,
+  adapters: ReadonlyArray<FormatAdapter>
+) {
+  // @ts-expect-error Runtime-invalid options must reach the validation boundary.
+  return inspectWithAdapters(input, options, adapters);
+}
+
+function planEditWithInvalidOptions(
+  input: Uint8Array,
+  request: Parameters<typeof planEditWithAdapters>[1],
+  options: unknown,
+  adapters: ReadonlyArray<FormatAdapter>
+) {
+  // @ts-expect-error Runtime-invalid options must reach the validation boundary.
+  return planEditWithAdapters(input, request, options, adapters);
+}
+
+function planCleanWithInvalidOptions(
+  input: Uint8Array,
+  options: unknown,
+  adapters: ReadonlyArray<FormatAdapter>
+) {
+  // @ts-expect-error Runtime-invalid options must reach the validation boundary.
+  return planCleanWithAdapters(input, options, adapters);
 }
 
 function cleanReport(plan: EditPlan): WriteReport {
@@ -210,6 +244,233 @@ describe('plan lifecycle with the disposable JPEG slice', () => {
     const decoded = new TextDecoder().decode(result.output);
     expect(decoded).not.toContain('Slice Camera');
     expect(orientationOf(result.output)).toBe(6);
+  });
+
+  test('validates options, input limits and edit requests before adapter detection', async () => {
+    const invalidInput = Uint8Array.of(1, 2, 3);
+    const noAdapters: ReadonlyArray<FormatAdapter> = [];
+    let detectCalls = 0;
+    const recordingAdapter: FormatAdapter = {
+      id: 'jpeg',
+      mimeType: 'image/jpeg',
+      detect: () => {
+        detectCalls += 1;
+        return {variant: 'recording'};
+      },
+      inspect: () => {
+        throw new Error('inspect reached before validation');
+      },
+      planEdit: () => {
+        throw new Error('planEdit reached before validation');
+      },
+      planClean: () => {
+        throw new Error('planClean reached before validation');
+      },
+      apply: () => {
+        throw new Error('apply reached before validation');
+      },
+    };
+
+    await expect(
+      inspectWithAdapters(invalidInput, {limits: {maxInputBytes: 2}}, [
+        recordingAdapter,
+      ])
+    ).resolves.toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+    await expect(
+      inspectWithInvalidOptions(invalidInput, {diagnosticsLevel: 'verbose'}, [
+        recordingAdapter,
+      ])
+    ).resolves.toMatchObject({ok: false, error: {code: 'INVALID_OPTION'}});
+    await expect(
+      planEditWithAdapters(
+        invalidInput,
+        {changes: []},
+        {limits: {maxInputBytes: 2}},
+        [recordingAdapter]
+      )
+    ).resolves.toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+    await expect(
+      planEditWithInvalidOptions(
+        invalidInput,
+        {changes: []},
+        {diagnosticsLevel: 'verbose'},
+        [recordingAdapter]
+      )
+    ).resolves.toMatchObject({ok: false, error: {code: 'INVALID_OPTION'}});
+    await expect(
+      planEditWithAdapters(
+        invalidInput,
+        {
+          changes: [
+            {op: 'set', field: 'camera.make', value: 'First'},
+            {op: 'set', field: 'camera.make', value: 'Second'},
+          ],
+        },
+        undefined,
+        [recordingAdapter]
+      )
+    ).resolves.toMatchObject({ok: false, error: {code: 'INVALID_REQUEST'}});
+    await expect(
+      planCleanWithAdapters(invalidInput, {limits: {maxInputBytes: 2}}, [
+        recordingAdapter,
+      ])
+    ).resolves.toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+    await expect(
+      planCleanWithInvalidOptions(invalidInput, {revisionPolicy: 'latest'}, [
+        recordingAdapter,
+      ])
+    ).resolves.toMatchObject({ok: false, error: {code: 'INVALID_OPTION'}});
+    await expect(
+      inspectWithAdapters(
+        invalidInput,
+        {limits: {maxInputBytes: 2}},
+        noAdapters
+      )
+    ).resolves.toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+    await expect(
+      planEditWithAdapters(
+        invalidInput,
+        {changes: []},
+        {limits: {maxInputBytes: 2}},
+        noAdapters
+      )
+    ).resolves.toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+    await expect(
+      planCleanWithAdapters(
+        invalidInput,
+        {limits: {maxInputBytes: 2}},
+        noAdapters
+      )
+    ).resolves.toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+    expect(detectCalls).toBe(0);
+  });
+
+  test('selects adapters by content and refuses missing adapters or hooks', async () => {
+    const selectionInput = buildSliceJpeg({make: 'Selected Camera'});
+    let inspectCalls = 0;
+    let planEditCalls = 0;
+    let planCleanCalls = 0;
+    let applyCalls = 0;
+    const decoyAdapter: FormatAdapter = {
+      id: 'png',
+      mimeType: 'image/png',
+      detect: () => null,
+      inspect: () => {
+        throw new Error('decoy adapter was selected');
+      },
+      planEdit: () => {
+        throw new Error('decoy adapter was selected');
+      },
+      planClean: () => {
+        throw new Error('decoy adapter was selected');
+      },
+      apply: () => {
+        throw new Error('decoy adapter was selected');
+      },
+    };
+    const trackedAdapter: FormatAdapter = {
+      ...JPEG_SLICE_ADAPTER,
+      inspect: (input, context) => {
+        inspectCalls += 1;
+        return JPEG_SLICE_ADAPTER.inspect(input, context);
+      },
+      planEdit: (input, request, options, context) => {
+        planEditCalls += 1;
+        return JPEG_SLICE_ADAPTER.planEdit!(input, request, options, context);
+      },
+      apply: (input, plan, context) => {
+        applyCalls += 1;
+        return JPEG_SLICE_ADAPTER.apply(input, plan, context);
+      },
+    };
+
+    const inspection = assumeOk(
+      await inspectWithAdapters(selectionInput, undefined, [
+        decoyAdapter,
+        trackedAdapter,
+      ])
+    );
+    expect(inspection.subjects[0]!.fields).toHaveLength(1);
+    expect(inspectCalls).toBe(1);
+
+    const plan = assumeOk(
+      await planEditWithAdapters(
+        selectionInput,
+        {changes: [{op: 'set', field: 'camera.make', value: 'Selected'}]},
+        undefined,
+        [decoyAdapter, trackedAdapter]
+      )
+    );
+    expect(plan.format).toBe('jpeg');
+    expect(plan.operations[0]).toMatchObject({op: 'set', outcome: 'replace'});
+    expect(planEditCalls).toBe(1);
+
+    const applied = assumeOk(
+      await applyPlanWithAdapters(selectionInput, plan, undefined, [
+        decoyAdapter,
+        trackedAdapter,
+      ])
+    );
+    expect(applied.output).not.toBe(selectionInput);
+    expect(applyCalls).toBe(1);
+
+    await expect(
+      inspectWithAdapters(selectionInput, undefined, [decoyAdapter])
+    ).resolves.toMatchObject({ok: false, error: {code: 'UNSUPPORTED_FEATURE'}});
+    await expect(
+      planEditWithAdapters(selectionInput, {changes: []}, undefined, [
+        decoyAdapter,
+      ])
+    ).resolves.toMatchObject({ok: false, error: {code: 'UNSUPPORTED_FEATURE'}});
+    await expect(
+      planCleanWithAdapters(selectionInput, undefined, [decoyAdapter])
+    ).resolves.toMatchObject({ok: false, error: {code: 'UNSUPPORTED_FEATURE'}});
+    await expect(
+      applyPlanWithAdapters(selectionInput, plan, undefined, [decoyAdapter])
+    ).resolves.toMatchObject({ok: false, error: {code: 'PLAN_STALE'}});
+
+    const detectableCleanAdapter: FormatAdapter = {
+      ...CLEAN_ADAPTER,
+      detect: () => ({variant: 'clean'}),
+      planClean: (input, options, context) => {
+        planCleanCalls += 1;
+        return CLEAN_ADAPTER.planClean!(input, options, context);
+      },
+    };
+    const cleanPlan = assumeOk(
+      await planCleanWithAdapters(Uint8Array.of(1, 2, 3), undefined, [
+        decoyAdapter,
+        detectableCleanAdapter,
+      ])
+    );
+    expect(cleanPlan.kind).toBe('clean');
+    expect(planCleanCalls).toBe(1);
+
+    const inspectOnlyAdapter: FormatAdapter = {
+      id: 'jpeg',
+      mimeType: 'image/jpeg',
+      detect: () => ({variant: 'inspect-only'}),
+      inspect: () => {
+        throw new Error('inspect hook was not expected');
+      },
+      apply: () => {
+        throw new Error('apply hook was not expected');
+      },
+    };
+    await expect(
+      planEditWithAdapters(selectionInput, {changes: []}, undefined, [
+        inspectOnlyAdapter,
+      ])
+    ).resolves.toMatchObject({
+      ok: false,
+      error: {code: 'OPERATION_UNSUPPORTED'},
+    });
+    await expect(
+      planCleanWithAdapters(selectionInput, undefined, [inspectOnlyAdapter])
+    ).resolves.toMatchObject({
+      ok: false,
+      error: {code: 'OPERATION_UNSUPPORTED'},
+    });
   });
 
   test('set on an absent field allocates the future occurrence id and writes EXIF APP1', async () => {
@@ -391,6 +652,89 @@ describe('plan lifecycle with the disposable JPEG slice', () => {
     ).toMatchObject({ok: false, error: {code: 'PLAN_BLOCKED'}});
   });
 
+  test('refuses changed plan version, format and kind before adapter work', async () => {
+    let planEditCalls = 0;
+    let planCleanCalls = 0;
+    let applyCalls = 0;
+    const trackedSliceAdapter: FormatAdapter = {
+      ...JPEG_SLICE_ADAPTER,
+      planEdit: (planInput, request, options, context) => {
+        planEditCalls += 1;
+        return JPEG_SLICE_ADAPTER.planEdit!(
+          planInput,
+          request,
+          options,
+          context
+        );
+      },
+      apply: (planInput, plan, context) => {
+        applyCalls += 1;
+        return JPEG_SLICE_ADAPTER.apply(planInput, plan, context);
+      },
+    };
+    const editPlan = assumeOk(
+      await planEditWithAdapter(
+        input,
+        {changes: [{op: 'set', field: 'camera.make', value: 'Planned'}]},
+        undefined,
+        trackedSliceAdapter
+      )
+    );
+    planEditCalls = 0;
+
+    const wrongVersion = structuredClone(editPlan);
+    Object.assign(wrongVersion, {planVersion: 2});
+    await expect(
+      applyPlanWithAdapter(input, wrongVersion, undefined, trackedSliceAdapter)
+    ).resolves.toMatchObject({ok: false, error: {code: 'PLAN_STALE'}});
+    expect({planEditCalls, applyCalls}).toEqual({
+      planEditCalls: 0,
+      applyCalls: 0,
+    });
+
+    const wrongFormat = structuredClone(editPlan);
+    wrongFormat.format = 'png';
+    await expect(
+      applyPlanWithAdapter(input, wrongFormat, undefined, trackedSliceAdapter)
+    ).resolves.toMatchObject({ok: false, error: {code: 'PLAN_STALE'}});
+    expect({planEditCalls, applyCalls}).toEqual({
+      planEditCalls: 0,
+      applyCalls: 0,
+    });
+
+    const cleanInput = Uint8Array.of(1, 2, 3);
+    const trackedCleanAdapter: FormatAdapter = {
+      ...CLEAN_ADAPTER,
+      planClean: (cleanInputValue, options, context) => {
+        planCleanCalls += 1;
+        return CLEAN_ADAPTER.planClean!(cleanInputValue, options, context);
+      },
+      apply: (applyInput, plan, context) => {
+        applyCalls += 1;
+        return CLEAN_ADAPTER.apply(applyInput, plan, context);
+      },
+    };
+    const cleanPlan = assumeOk(
+      await planCleanWithAdapter(cleanInput, undefined, trackedCleanAdapter)
+    );
+    planCleanCalls = 0;
+
+    const wrongKind = structuredClone(cleanPlan);
+    Object.assign(wrongKind, {kind: 'other'});
+    await expect(
+      applyPlanWithAdapter(
+        cleanInput,
+        wrongKind,
+        undefined,
+        trackedCleanAdapter
+      )
+    ).resolves.toMatchObject({ok: false, error: {code: 'PLAN_STALE'}});
+    expect({planCleanCalls, applyCalls}).toEqual({
+      planCleanCalls: 0,
+      applyCalls: 0,
+    });
+  });
+
   test('limit failures are Result errors or explicit plan blockers', async () => {
     expect(
       await planEditWithAdapter(
@@ -490,5 +834,163 @@ describe('clean planning pipeline', () => {
       stripInterpretation: false,
       revisionPolicy: 'final-view',
     });
+  });
+
+  test('rejects a non-Uint8Array write result and a shared output buffer', async () => {
+    const input = Uint8Array.of(1, 2, 3);
+    const plan = assumeOk(
+      await planCleanWithAdapter(input, undefined, CLEAN_ADAPTER)
+    );
+    const invalidOutputAdapter: FormatAdapter = {
+      ...CLEAN_ADAPTER,
+      // @ts-expect-error A non-Uint8Array output must be rejected at runtime.
+      apply: async (_applyInput, applyPlan) => {
+        const invalidDraft = {
+          output: 'not bytes',
+          report: cleanReport(applyPlan),
+        };
+        return ok(invalidDraft);
+      },
+    };
+    const invalidOutput = await applyPlanWithAdapter(
+      input,
+      plan,
+      undefined,
+      invalidOutputAdapter
+    );
+    expect(invalidOutput).toMatchObject({
+      ok: false,
+      error: {code: 'OUTPUT_INVALID'},
+    });
+    expect(invalidOutput).not.toHaveProperty('value');
+
+    const sharedBufferAdapter: FormatAdapter = {
+      ...CLEAN_ADAPTER,
+      apply: async (applyInput, applyPlan) =>
+        ok({
+          output: new Uint8Array(
+            applyInput.buffer,
+            applyInput.byteOffset,
+            applyInput.byteLength
+          ),
+          report: cleanReport(applyPlan),
+        }),
+    };
+    const sharedBuffer = await applyPlanWithAdapter(
+      input,
+      plan,
+      undefined,
+      sharedBufferAdapter
+    );
+    expect(sharedBuffer).toMatchObject({
+      ok: false,
+      error: {code: 'OUTPUT_INVALID'},
+    });
+    expect(sharedBuffer).not.toHaveProperty('value');
+  });
+
+  test('rejects a write that mutates the input bytes', async () => {
+    const input = Uint8Array.of(1, 2, 3);
+    const plan = assumeOk(
+      await planCleanWithAdapter(input, undefined, CLEAN_ADAPTER)
+    );
+    const mutatingAdapter: FormatAdapter = {
+      ...CLEAN_ADAPTER,
+      apply: async (applyInput, applyPlan) => {
+        applyInput[0] = 9;
+        return ok({
+          output: applyInput.slice(),
+          report: cleanReport(applyPlan),
+        });
+      },
+    };
+    const result = await applyPlanWithAdapter(
+      input,
+      plan,
+      undefined,
+      mutatingAdapter
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {code: 'OUTPUT_INVALID'},
+    });
+    expect(result).not.toHaveProperty('value');
+  });
+
+  test('rejects an output that exceeds maxOutputBytes', async () => {
+    const input = Uint8Array.of(1, 2, 3);
+    const plan = assumeOk(
+      await planCleanWithAdapter(
+        input,
+        {limits: {maxOutputBytes: 4}},
+        CLEAN_ADAPTER
+      )
+    );
+    const oversizedAdapter: FormatAdapter = {
+      ...CLEAN_ADAPTER,
+      apply: async (_applyInput, applyPlan) =>
+        ok({output: new Uint8Array(5), report: cleanReport(applyPlan)}),
+    };
+    const result = await applyPlanWithAdapter(
+      input,
+      plan,
+      undefined,
+      oversizedAdapter
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {code: 'LIMIT_EXCEEDED'},
+    });
+    expect(result).not.toHaveProperty('value');
+  });
+
+  test('rejects an output that exceeds maxAddedMetadataBytes', async () => {
+    const input = Uint8Array.of(1, 2, 3);
+    const plan = assumeOk(
+      await planCleanWithAdapter(
+        input,
+        {limits: {maxAddedMetadataBytes: 5}},
+        CLEAN_ADAPTER
+      )
+    );
+    const growingAdapter: FormatAdapter = {
+      ...CLEAN_ADAPTER,
+      apply: async (_applyInput, applyPlan) =>
+        ok({output: new Uint8Array(9), report: cleanReport(applyPlan)}),
+    };
+    const result = await applyPlanWithAdapter(
+      input,
+      plan,
+      undefined,
+      growingAdapter
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {code: 'LIMIT_EXCEEDED'},
+    });
+    expect(result).not.toHaveProperty('value');
+  });
+
+  test('rejects an output that fails post-write verification', async () => {
+    const input = Uint8Array.of(1, 2, 3);
+    const plan = assumeOk(
+      await planCleanWithAdapter(input, undefined, CLEAN_ADAPTER)
+    );
+    const failingVerificationAdapter: FormatAdapter = {
+      ...CLEAN_ADAPTER,
+      verifyWrite: async () =>
+        errorResult('OUTPUT_INVALID', 'injected verification failure'),
+    };
+    const result = await applyPlanWithAdapter(
+      input,
+      plan,
+      undefined,
+      failingVerificationAdapter
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {code: 'OUTPUT_INVALID'},
+    });
+    expect(result).not.toHaveProperty('value');
   });
 });

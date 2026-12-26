@@ -1,15 +1,4 @@
-import {canonicalJson} from './canonical.ts';
-import {isUint8Array} from './bytes.ts';
-import {
-  checkInputForPlan,
-  makeEditPlan,
-  normalizeEditRequest,
-  resolveInspectOptions,
-  resolvePlanOptions,
-} from './planning.ts';
-import {errorResult, ok} from './result.ts';
-import {sha256Hex} from './sha256.ts';
-import {LIBRARY_VERSION} from '../version.ts';
+import type {FormatAdapter, InspectContext, PlanContext} from './adapter.ts';
 import type {
   ApplyOptions,
   Bytes,
@@ -19,16 +8,28 @@ import type {
   Inspection,
   InspectOptions,
   PlanOptions,
+  ResolvedPlanOptions,
   Result,
   WriteResult,
 } from './model.ts';
-import type {FormatAdapter, PlanContext} from './adapter.ts';
 
-export async function inspectWithAdapter(
+import {LIBRARY_VERSION} from '../version.ts';
+import {isUint8Array} from './bytes.ts';
+import {canonicalJson} from './canonical.ts';
+import {
+  checkInputForPlan,
+  makeEditPlan,
+  normalizeEditRequest,
+  resolveInspectOptions,
+  resolvePlanOptions,
+} from './planning.ts';
+import {errorResult, ok} from './result.ts';
+import {sha256Hex} from './sha256.ts';
+
+function resolveInspectionContext(
   input: Bytes,
-  options: InspectOptions | undefined,
-  adapter: FormatAdapter
-): Promise<Result<Inspection>> {
+  options: InspectOptions | undefined
+): Result<InspectContext> {
   const resolved = resolveInspectOptions(options);
   if (!resolved.ok) {
     return resolved;
@@ -38,6 +39,58 @@ export async function inspectWithAdapter(
       'LIMIT_EXCEEDED',
       `Input is ${input.byteLength} bytes; maxInputBytes is ${resolved.value.limits.maxInputBytes}.`
     );
+  }
+  return ok(resolved.value);
+}
+
+interface ValidatedEditPlanInput {
+  options: ResolvedPlanOptions;
+  request: EditRequest;
+}
+
+function validateEditPlanInput(
+  input: Bytes,
+  request: EditRequest,
+  options: PlanOptions | undefined
+): Result<ValidatedEditPlanInput> {
+  const resolved = resolvePlanOptions('edit', options);
+  if (!resolved.ok) {
+    return resolved;
+  }
+  const inputCheck = checkInputForPlan(input, resolved.value.limits);
+  if (!inputCheck.ok) {
+    return inputCheck;
+  }
+  const normalized = normalizeEditRequest(request);
+  if (!normalized.ok) {
+    return normalized;
+  }
+  return ok({options: resolved.value, request: normalized.value});
+}
+
+function resolveCleanPlanOptions(
+  input: Bytes,
+  options: CleanPlanOptions | undefined
+): Result<ResolvedPlanOptions> {
+  const resolved = resolvePlanOptions('clean', options);
+  if (!resolved.ok) {
+    return resolved;
+  }
+  const inputCheck = checkInputForPlan(input, resolved.value.limits);
+  if (!inputCheck.ok) {
+    return inputCheck;
+  }
+  return resolved;
+}
+
+export async function inspectWithAdapter(
+  input: Bytes,
+  options: InspectOptions | undefined,
+  adapter: FormatAdapter
+): Promise<Result<Inspection>> {
+  const resolved = resolveInspectionContext(input, options);
+  if (!resolved.ok) {
+    return resolved;
   }
   return adapter.inspect(input, resolved.value);
 }
@@ -59,6 +112,10 @@ export async function inspectWithAdapters(
   options: InspectOptions | undefined,
   adapters: ReadonlyArray<FormatAdapter>
 ): Promise<Result<Inspection>> {
+  const resolved = resolveInspectionContext(input, options);
+  if (!resolved.ok) {
+    return resolved;
+  }
   const adapter = detectAdapter(input, adapters);
   if (adapter === null) {
     return errorResult(
@@ -66,40 +123,23 @@ export async function inspectWithAdapters(
       'No registered adapter recognises this input format.'
     );
   }
-  return inspectWithAdapter(input, options, adapter);
+  return adapter.inspect(input, resolved.value);
 }
 
-export async function planEditWithAdapter(
+async function planEditFromValidated(
   input: Bytes,
   request: EditRequest,
-  options: PlanOptions | undefined,
+  options: ResolvedPlanOptions,
   adapter: FormatAdapter
 ): Promise<Result<EditPlan>> {
-  const resolved = resolvePlanOptions('edit', options);
-  if (!resolved.ok) {
-    return resolved;
-  }
-  const inputCheck = checkInputForPlan(input, resolved.value.limits);
-  if (!inputCheck.ok) {
-    return inputCheck;
-  }
-  const normalized = normalizeEditRequest(request);
-  if (!normalized.ok) {
-    return normalized;
-  }
   if (!adapter.planEdit) {
     return errorResult(
       'OPERATION_UNSUPPORTED',
       `Adapter ${adapter.id} does not implement field edits.`
     );
   }
-  const context: PlanContext = {...resolved.value};
-  const draft = await adapter.planEdit(
-    input,
-    normalized.value,
-    resolved.value,
-    context
-  );
+  const context: PlanContext = {...options};
+  const draft = await adapter.planEdit(input, request, options, context);
   if (!draft.ok) {
     return draft;
   }
@@ -109,10 +149,28 @@ export async function planEditWithAdapter(
       format: adapter.id,
       inputDigest: sha256Hex(input),
       libraryVersion: LIBRARY_VERSION,
-      request: normalized.value,
-      options: resolved.value,
+      request,
+      options,
       draft: draft.value,
     })
+  );
+}
+
+export async function planEditWithAdapter(
+  input: Bytes,
+  request: EditRequest,
+  options: PlanOptions | undefined,
+  adapter: FormatAdapter
+): Promise<Result<EditPlan>> {
+  const validated = validateEditPlanInput(input, request, options);
+  if (!validated.ok) {
+    return validated;
+  }
+  return planEditFromValidated(
+    input,
+    validated.value.request,
+    validated.value.options,
+    adapter
   );
 }
 
@@ -122,6 +180,10 @@ export async function planEditWithAdapters(
   options: PlanOptions | undefined,
   adapters: ReadonlyArray<FormatAdapter>
 ): Promise<Result<EditPlan>> {
+  const validated = validateEditPlanInput(input, request, options);
+  if (!validated.ok) {
+    return validated;
+  }
   const adapter = detectAdapter(input, adapters);
   if (adapter === null) {
     return errorResult(
@@ -129,30 +191,27 @@ export async function planEditWithAdapters(
       'No registered adapter recognises this input format.'
     );
   }
-  return planEditWithAdapter(input, request, options, adapter);
+  return planEditFromValidated(
+    input,
+    validated.value.request,
+    validated.value.options,
+    adapter
+  );
 }
 
-export async function planCleanWithAdapter(
+async function planCleanFromValidated(
   input: Bytes,
-  options: CleanPlanOptions | undefined,
+  options: ResolvedPlanOptions,
   adapter: FormatAdapter
 ): Promise<Result<EditPlan>> {
-  const resolved = resolvePlanOptions('clean', options);
-  if (!resolved.ok) {
-    return resolved;
-  }
-  const inputCheck = checkInputForPlan(input, resolved.value.limits);
-  if (!inputCheck.ok) {
-    return inputCheck;
-  }
   if (!adapter.planClean) {
     return errorResult(
       'OPERATION_UNSUPPORTED',
       `Adapter ${adapter.id} does not implement full clean.`
     );
   }
-  const context: PlanContext = {...resolved.value};
-  const draft = await adapter.planClean(input, resolved.value, context);
+  const context: PlanContext = {...options};
+  const draft = await adapter.planClean(input, options, context);
   if (!draft.ok) {
     return draft;
   }
@@ -163,10 +222,22 @@ export async function planCleanWithAdapter(
       inputDigest: sha256Hex(input),
       libraryVersion: LIBRARY_VERSION,
       request: null,
-      options: resolved.value,
+      options,
       draft: draft.value,
     })
   );
+}
+
+export async function planCleanWithAdapter(
+  input: Bytes,
+  options: CleanPlanOptions | undefined,
+  adapter: FormatAdapter
+): Promise<Result<EditPlan>> {
+  const resolved = resolveCleanPlanOptions(input, options);
+  if (!resolved.ok) {
+    return resolved;
+  }
+  return planCleanFromValidated(input, resolved.value, adapter);
 }
 
 export async function planCleanWithAdapters(
@@ -174,6 +245,10 @@ export async function planCleanWithAdapters(
   options: CleanPlanOptions | undefined,
   adapters: ReadonlyArray<FormatAdapter>
 ): Promise<Result<EditPlan>> {
+  const resolved = resolveCleanPlanOptions(input, options);
+  if (!resolved.ok) {
+    return resolved;
+  }
   const adapter = detectAdapter(input, adapters);
   if (adapter === null) {
     return errorResult(
@@ -181,7 +256,7 @@ export async function planCleanWithAdapters(
       'No registered adapter recognises this input format.'
     );
   }
-  return planCleanWithAdapter(input, options, adapter);
+  return planCleanFromValidated(input, resolved.value, adapter);
 }
 
 function contextFromPlan(plan: EditPlan): PlanContext {
