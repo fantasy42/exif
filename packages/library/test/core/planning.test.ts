@@ -595,6 +595,72 @@ describe('plan lifecycle with the disposable JPEG slice', () => {
     });
   });
 
+  test('delete with allExcept requires acknowledgement and leaves the excluded copy', async () => {
+    const inspection = await inspectRoot(input);
+    const occurrenceId = inspection.subjects[0]!.fields[0]!.occurrences[0]!.id;
+    const plan = assumeOk(
+      await planEditWithAdapter(
+        input,
+        {
+          changes: [
+            {
+              op: 'delete',
+              field: 'camera.make',
+              targets: {mode: 'allExcept', exclude: [occurrenceId]},
+            },
+          ],
+        },
+        undefined,
+        JPEG_SLICE_ADAPTER
+      )
+    );
+    expect(plan.applicable).toBe(true);
+    expect(plan.operations).toEqual([
+      {
+        change: 0,
+        op: 'delete',
+        outcome: 'excluded',
+        subject: 'root',
+        field: 'camera.make',
+        occurrence: occurrenceId,
+        scope: SLICE_SCOPE,
+        reason: 'EXCLUDED_BY_REQUEST',
+      },
+    ]);
+    expect(plan.plannedRemoved).toEqual([]);
+    expect(plan.effects).toMatchObject([
+      {
+        code: 'COPY_REMAINS',
+        requiresAcknowledgement: true,
+        targets: [occurrenceId],
+      },
+    ]);
+    await expect(
+      applyPlanWithAdapter(input, plan, undefined, JPEG_SLICE_ADAPTER)
+    ).resolves.toMatchObject({
+      ok: false,
+      error: {code: 'ACKNOWLEDGEMENT_REQUIRED'},
+    });
+    const applied = assumeOk(
+      await applyPlanWithAdapter(
+        input,
+        plan,
+        {acknowledged: ['COPY_REMAINS']},
+        JPEG_SLICE_ADAPTER
+      )
+    );
+    expect(applied.report.removed).toEqual([]);
+    expect(applied.report.remaining).toMatchObject([
+      {id: occurrenceId, reason: 'EXCLUDED_BY_REQUEST'},
+    ]);
+    const after = await inspectRoot(applied.output);
+    expect(after.subjects[0]!.fields[0]!.occurrences[0]!.value).toEqual({
+      kind: 'text',
+      text: 'Slice Camera',
+    });
+    expect(orientationOf(applied.output)).toBe(6);
+  });
+
   test('refuses tampered, mismatched, stale and blocked plans', async () => {
     const plan = assumeOk(
       await planEditWithAdapter(

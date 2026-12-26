@@ -1,3 +1,9 @@
+import type {TiffEntry, TiffGraph} from '../../src/codecs/exif-tiff.ts';
+import type {
+  FormatAdapter,
+  PlanContext,
+  PlanDraft,
+} from '../../src/core/adapter.ts';
 import type {
   AppliedChange,
   Bytes,
@@ -15,22 +21,8 @@ import type {
   Result,
   WriteReport,
 } from '../../src/core/model.ts';
-
-import type {
-  FormatAdapter,
-  PlanContext,
-  PlanDraft,
-} from '../../src/core/adapter.ts';
-import {getFieldDefinition} from '../../src/core/registry.ts';
 import type {FieldId} from '../../src/core/registry.ts';
-import {
-  normalizeValueInput,
-  selectOccurrences,
-  typedValuesEqual,
-} from '../../src/core/planning.ts';
-import {errorResult, ok} from '../../src/core/result.ts';
-import {makeOccurrenceId} from '../../src/core/ids.ts';
-import {sha256Hex} from '../../src/core/sha256.ts';
+
 import {
   buildTiff,
   decodeTiffEntryValue,
@@ -38,7 +30,15 @@ import {
   encodeTiffAscii,
   parseTiff,
 } from '../../src/codecs/exif-tiff.ts';
-import type {TiffEntry, TiffGraph} from '../../src/codecs/exif-tiff.ts';
+import {makeOccurrenceId} from '../../src/core/ids.ts';
+import {
+  normalizeValueInput,
+  selectOccurrences,
+  typedValuesEqual,
+} from '../../src/core/planning.ts';
+import {getFieldDefinition} from '../../src/core/registry.ts';
+import {errorResult, ok} from '../../src/core/result.ts';
+import {sha256Hex} from '../../src/core/sha256.ts';
 
 export const SLICE_SCOPE = 'jpeg:app1:exif/ifd0/0x010F';
 export const SLICE_ENTRY_SCOPE = 'jpeg:app1:exif';
@@ -554,9 +554,6 @@ async function planEditSlice(
       return;
     }
 
-    if (selected.length === 0) {
-      return;
-    }
     for (const occurrence of selected) {
       if (!occurrence.deletable) {
         draft.operations.push({
@@ -599,14 +596,6 @@ async function planEditSlice(
         occurrence: occurrence.id,
         scope: occurrence.scope,
         reason: 'EXCLUDED_BY_REQUEST',
-      });
-      draft.plannedRemoved.push({
-        id: occurrence.id,
-        kind: 'occurrence',
-        label: 'camera.make',
-        subject: occurrence.subject,
-        scope: occurrence.scope,
-        reason: 'left by request',
       });
     }
     if (excluded.length > 0) {
