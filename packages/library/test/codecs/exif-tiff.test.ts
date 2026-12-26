@@ -7,6 +7,7 @@ import type {
 import {describe, expect, test} from 'vite-plus/test';
 
 import {
+  TIFF_POINTER_TAGS,
   buildTiff,
   decodeTiffCoordinate,
   decodeTiffEntryValue,
@@ -192,6 +193,16 @@ function subIfdPointerArray(count: number): Uint8Array {
     view.setUint32(arrayOffset + index * 4, childOffset, true);
   }
   return bytes;
+}
+
+function valueTags(count: number): Array<number> {
+  const tags: Array<number> = [];
+  for (let tag = 0x10_00; tags.length < count; tag += 1) {
+    if (!TIFF_POINTER_TAGS.has(tag)) {
+      tags.push(tag);
+    }
+  }
+  return tags;
 }
 
 describe('EXIF/TIFF graph reader', () => {
@@ -1753,5 +1764,108 @@ describe('EXIF/TIFF offset-preserving overlay', () => {
     expect(
       afterExif.entries.find((entry) => entry.tag === 0x92_86)!.valueBytes
     ).toEqual(oldComment.valueBytes);
+  });
+
+  test('edits more changed external values than a call-argument spread can hold', () => {
+    const entries = valueTags(100).map((tag) => ({
+      tag,
+      type: 2,
+      valueBytes: ascii(`Value${tag}`),
+    }));
+    let chain: TiffBuildIfd = {entries};
+    for (let index = 1; index < 1320; index += 1) {
+      chain = {entries, next: chain};
+    }
+    const built = buildTiff(chain);
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const parsed = parseTiff(built.value);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const replacement = ascii('Replacement');
+    const edits = parsed.value.ifds.flatMap((ifd) =>
+      ifd.entries.map((entry) => ({
+        ifdOffset: ifd.offset,
+        tag: entry.tag,
+        valueBytes: replacement,
+      }))
+    );
+    expect(edits.length).toBe(132_000);
+    const edited = editTiffEntries(parsed.value, edits);
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) {
+      return;
+    }
+    const after = parseTiff(edited.value);
+    expect(after.ok).toBe(true);
+    if (after.ok) {
+      expect(after.value.ifds).toHaveLength(1320);
+    }
+  });
+
+  test('edits one entry in a 60,000-entry IFD within the linear work budget', () => {
+    const tags = valueTags(60_000);
+    const built = buildTiff({
+      entries: tags.map((tag) => ({
+        tag,
+        type: 2,
+        valueBytes: ascii(`Value${tag}`),
+      })),
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const parsed = parseTiff(built.value);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const started = performance.now();
+    const edited = editTiffEntries(parsed.value, [
+      {
+        ifdOffset: parsed.value.firstIfdOffset,
+        tag: tags[0]!,
+        valueBytes: ascii('ChangedValue'),
+      },
+    ]);
+    const elapsed = performance.now() - started;
+    expect(edited.ok).toBe(true);
+    expect(elapsed).toBeLessThan(1500);
+  });
+
+  test('edits every entry of a 20,000-entry IFD within the linear work budget', () => {
+    const tags = valueTags(20_000);
+    const built = buildTiff({
+      entries: tags.map((tag) => ({
+        tag,
+        type: 2,
+        valueBytes: ascii(`Value${tag}`),
+      })),
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const parsed = parseTiff(built.value);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const replacement = ascii('Replacement');
+    const edits = parsed.value.ifds[0]!.entries.map((entry) => ({
+      ifdOffset: parsed.value.firstIfdOffset,
+      tag: entry.tag,
+      valueBytes: replacement,
+    }));
+    const started = performance.now();
+    const edited = editTiffEntries(parsed.value, edits);
+    const elapsed = performance.now() - started;
+    expect(edited.ok).toBe(true);
+    expect(elapsed).toBeLessThan(1500);
   });
 });

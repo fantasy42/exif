@@ -103,6 +103,18 @@ function bytesEqual(
   return true;
 }
 
+function indexEntriesByTag(
+  entries: ReadonlyArray<TiffEntry>
+): Map<number, TiffEntry> {
+  const byTag = new Map<number, TiffEntry>();
+  for (const entry of entries) {
+    if (!byTag.has(entry.tag)) {
+      byTag.set(entry.tag, entry);
+    }
+  }
+  return byTag;
+}
+
 function directoryEntryBytes(
   bytes: Uint8Array,
   ifdOffset: number,
@@ -138,6 +150,10 @@ function verifyEditedGraph(
   const preparedByOldOffset = new Map<number, PreparedIfd>();
   for (const item of prepared) {
     preparedByOldOffset.set(item.old.offset, item);
+  }
+  const entriesByIfdOffset = new Map<number, Map<number, TiffEntry>>();
+  for (const ifd of input.ifds) {
+    entriesByIfdOffset.set(ifd.offset, indexEntriesByTag(ifd.entries));
   }
   for (const old of input.ifds) {
     const expectedOffset = newOffsets.get(old.offset) ?? old.offset;
@@ -187,9 +203,9 @@ function verifyEditedGraph(
               `Edited IFD ${old.offset} entry 0x${expected.tag.toString(16)} is not the preserved raw entry.`
             );
           }
-          const oldEntry = old.entries.find(
-            (entry) => entry.tag === expected.tag
-          );
+          const oldEntry = entriesByIfdOffset
+            .get(old.offset)
+            ?.get(expected.tag);
           if (!oldEntry) {
             return invalidWrite(
               `Edited IFD ${old.offset} lost the source entry 0x${expected.tag.toString(16)}.`
@@ -283,6 +299,10 @@ export function editTiffEntries(
   if (edits.length === 0) {
     return ok(input.bytes.slice());
   }
+  const entriesByIfdOffset = new Map<number, Map<number, TiffEntry>>();
+  for (const ifd of input.ifds) {
+    entriesByIfdOffset.set(ifd.offset, indexEntriesByTag(ifd.entries));
+  }
   const editsByIfd = new Map<number, Map<number, TiffEdit>>();
   for (const edit of edits) {
     const ifd = input.byOffset.get(edit.ifdOffset);
@@ -309,7 +329,7 @@ export function editTiffEntries(
         `Edit type ${edit.type} is unknown.`
       );
     }
-    const existing = ifd.entries.find((entry) => entry.tag === edit.tag);
+    const existing = entriesByIfdOffset.get(edit.ifdOffset)?.get(edit.tag);
     if (existing && !existing.typeKnown) {
       return errorResult(
         'OPERATION_UNSUPPORTED',
@@ -371,7 +391,7 @@ export function editTiffEntries(
     const explicit = editsByIfd.get(old.offset) ?? new Map<number, TiffEdit>();
     let entryCount = old.entries.length;
     for (const edit of explicit.values()) {
-      const exists = old.entries.some((entry) => entry.tag === edit.tag);
+      const exists = entriesByIfdOffset.get(old.offset)?.has(edit.tag) ?? false;
       if (!exists && edit.valueBytes !== null) {
         entryCount += 1;
       } else if (exists && edit.valueBytes === null) {
@@ -531,7 +551,7 @@ export function editTiffEntries(
     for (const edit of explicit.values()) {
       if (
         edit.valueBytes === null ||
-        old.entries.some((entry) => entry.tag === edit.tag)
+        (entriesByIfdOffset.get(old.offset)?.has(edit.tag) ?? false)
       ) {
         continue;
       }
@@ -638,19 +658,31 @@ export function editTiffEntries(
       }
     }
   }
+  referenced.sort(
+    (left, right) => left.start - right.start || left.end - right.end
+  );
   const dead: Array<ByteRange> = [];
   for (const old of oldIfds) {
     dead.push({start: old.offset, end: old.offset + old.directoryLength});
   }
-  dead.push(...changedExternal);
+  for (const range of changedExternal) {
+    dead.push(range);
+  }
+  dead.sort((left, right) => left.start - right.start || left.end - right.end);
+  // Parsed ranges do not overlap, so a forward sweep finds every conflict.
+  let referencedIndex = 0;
   for (const range of dead) {
     if (range.end <= range.start) {
       continue;
     }
-    const overlaps = referenced.some(
-      (kept) => range.start < kept.end && kept.start < range.end
-    );
-    if (overlaps) {
+    while (
+      referencedIndex < referenced.length &&
+      referenced[referencedIndex]!.end <= range.start
+    ) {
+      referencedIndex += 1;
+    }
+    const kept = referenced[referencedIndex];
+    if (kept !== undefined && kept.start < range.end) {
       return errorResult(
         'TIFF_WRITE_INVALID',
         `Old TIFF metadata range ${range.start}..${range.end} is still referenced; the write cannot clear it safely.`
