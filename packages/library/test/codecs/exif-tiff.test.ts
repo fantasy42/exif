@@ -162,6 +162,38 @@ function overlayFixture() {
   return {bytes: built.value, graph: graph.value};
 }
 
+function subIfdPointerArray(count: number): Uint8Array {
+  const built = buildTiff({
+    entries: [],
+    children: [{tag: 330, ifd: {entries: []}}],
+  });
+  if (!built.ok) {
+    throw new Error(built.error.message);
+  }
+  const parsed = parseTiff(built.value);
+  if (!parsed.ok) {
+    throw new Error(parsed.error.message);
+  }
+  const root = parsed.value.ifds.find((ifd) => ifd.role === 'ifd0')!;
+  const pointer = root.entries.find((entry) => entry.tag === 330)!;
+  const entryOffset = pointer.directoryOffset + 2 + pointer.index * 12;
+  const childOffset = new DataView(
+    built.value.buffer,
+    built.value.byteOffset,
+    built.value.byteLength
+  ).getUint32(entryOffset + 8, true);
+  const arrayOffset = built.value.length + (built.value.length % 2);
+  const bytes = new Uint8Array(arrayOffset + count * 4);
+  bytes.set(built.value);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(entryOffset + 4, count, true);
+  view.setUint32(entryOffset + 8, arrayOffset, true);
+  for (let index = 0; index < count; index += 1) {
+    view.setUint32(arrayOffset + index * 4, childOffset, true);
+  }
+  return bytes;
+}
+
 describe('EXIF/TIFF graph reader', () => {
   test('parses IFD0, Exif, GPS, SubIFD and next-IFD roles', () => {
     const built = buildTiff(
@@ -577,6 +609,40 @@ describe('EXIF/TIFF graph reader', () => {
       parseTiff(built.value, {
         ...DEFAULT_LIMITS,
         maxContainerEntries: 3,
+      }).ok
+    ).toBe(true);
+  });
+
+  test('parses a SubIFD pointer array larger than the spread argument limit', () => {
+    const count = 150_000;
+    const parsed = parseTiff(subIfdPointerArray(count));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    expect(parsed.value.ifds).toHaveLength(2);
+    expect(parsed.value.sharedOffsets.size).toBe(1);
+    expect(parsed.value.diagnostics).toHaveLength(count - 1);
+    expect(parsed.value.diagnostics[0]!.code).toBe('TIFF_SHARED_IFD');
+    expect(parsed.value.diagnostics.at(-1)!.code).toBe('TIFF_SHARED_IFD');
+  });
+
+  test('charges maxContainerEntries for repeated SubIFD pointer references', () => {
+    const count = 10;
+    const bytes = subIfdPointerArray(count);
+    expect(
+      parseTiff(bytes, {
+        ...DEFAULT_LIMITS,
+        maxContainerEntries: count + 1,
+      })
+    ).toMatchObject({
+      ok: false,
+      error: {code: 'LIMIT_EXCEEDED'},
+    });
+    expect(
+      parseTiff(bytes, {
+        ...DEFAULT_LIMITS,
+        maxContainerEntries: count + 2,
       }).ok
     ).toBe(true);
   });

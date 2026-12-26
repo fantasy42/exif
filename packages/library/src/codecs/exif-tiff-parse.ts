@@ -18,11 +18,11 @@ import {errorResult, ok} from '../core/result.ts';
 import {TIFF_ROLE_BY_POINTER, TIFF_TYPE_SIZES} from './exif-tiff-types.ts';
 import {decodeTiffOffsets} from './exif-tiff-values.ts';
 
-function u16(view: DataView, offset: number, little: boolean): number {
+function readUint16(view: DataView, offset: number, little: boolean): number {
   return view.getUint16(offset, little);
 }
 
-function u32(view: DataView, offset: number, little: boolean): number {
+function readUint32(view: DataView, offset: number, little: boolean): number {
   return view.getUint32(offset, little);
 }
 
@@ -130,7 +130,7 @@ export function parseTiff(
     );
   }
   const little = byteOrder === 'little';
-  const magic = u16(view, 2, little);
+  const magic = readUint16(view, 2, little);
   if (magic === 43) {
     return errorResult(
       'UNSUPPORTED_FEATURE',
@@ -140,7 +140,7 @@ export function parseTiff(
   if (magic !== 42) {
     return errorResult('TIFF_INVALID', `TIFF magic is ${magic}, expected 42.`);
   }
-  const firstIfdOffset = u32(view, 4, little);
+  const firstIfdOffset = readUint32(view, 4, little);
   if (
     firstIfdOffset < 8 ||
     firstIfdOffset % 2 !== 0 ||
@@ -159,6 +159,10 @@ export function parseTiff(
   const sharedOffsets = new Set<number>();
   const ranges: Array<{start: number; end: number; label: string}> = [];
   const edges = new Map<number, Set<number>>();
+  const consumedFirstIfd = consumeEntry(budget);
+  if (!consumedFirstIfd.ok) {
+    return consumedFirstIfd;
+  }
   const queue: Array<PendingIfd> = [
     {offset: firstIfdOffset, role: 'ifd0', chainIndex: 0, depth: 0},
   ];
@@ -181,10 +185,6 @@ export function parseTiff(
       );
       continue;
     }
-    const consumedIfd = consumeEntry(budget);
-    if (!consumedIfd.ok) {
-      return consumedIfd;
-    }
     const offset = pending.offset;
     if (offset < 8 || offset % 2 !== 0 || offset + 2 > bytes.byteLength) {
       return errorResult(
@@ -192,7 +192,7 @@ export function parseTiff(
         `IFD offset ${offset} is out of bounds or misaligned.`
       );
     }
-    const entryCount = u16(view, offset, little);
+    const entryCount = readUint16(view, offset, little);
     const directoryLength = 2 + entryCount * 12 + 4;
     if (
       entryCount > limits.maxContainerEntries ||
@@ -230,9 +230,9 @@ export function parseTiff(
     const childQueue: Array<PendingIfd> = [];
     for (let index = 0; index < entryCount; index += 1) {
       const entryOffset = offset + 2 + index * 12;
-      const tag = u16(view, entryOffset, little);
-      const type = u16(view, entryOffset + 2, little);
-      const count = u32(view, entryOffset + 4, little);
+      const tag = readUint16(view, entryOffset, little);
+      const type = readUint16(view, entryOffset + 2, little);
+      const count = readUint32(view, entryOffset + 4, little);
       const consumedEntry = consumeEntry(budget);
       if (!consumedEntry.ok) {
         return consumedEntry;
@@ -283,7 +283,7 @@ export function parseTiff(
         valueOffset = entryOffset + 8;
         inline = true;
       } else {
-        valueOffset = u32(view, entryOffset + 8, little);
+        valueOffset = readUint32(view, entryOffset + 8, little);
         inline = false;
         if (valueOffset % 2 !== 0) {
           return errorResult(
@@ -339,6 +339,10 @@ export function parseTiff(
               continue;
             }
             ifdEdges.add(childOffset);
+            const consumedChild = consumeEntry(budget);
+            if (!consumedChild.ok) {
+              return consumedChild;
+            }
             childQueue.push({
               offset: childOffset,
               role,
@@ -350,9 +354,13 @@ export function parseTiff(
         }
       }
     }
-    ifd.nextOffset = u32(view, offset + 2 + entryCount * 12, little);
+    ifd.nextOffset = readUint32(view, offset + 2 + entryCount * 12, little);
     if (ifd.nextOffset !== 0) {
       ifdEdges.add(ifd.nextOffset);
+      const consumedNext = consumeEntry(budget);
+      if (!consumedNext.ok) {
+        return consumedNext;
+      }
       queue.push({
         offset: ifd.nextOffset,
         role: 'next',
@@ -361,7 +369,9 @@ export function parseTiff(
         parentOffset: offset,
       });
     }
-    queue.push(...childQueue);
+    for (const child of childQueue) {
+      queue.push(child);
+    }
   }
 
   if (referencesFormCycle(byOffset.keys(), edges)) {
