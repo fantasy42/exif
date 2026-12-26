@@ -1,0 +1,598 @@
+import type {CoordinateParse} from '../core/coordinate-values.ts';
+import type {
+  CoordinateValue,
+  Diagnostic,
+  MeasureValue,
+  Result,
+  TemporalValue,
+} from '../core/model.ts';
+import type {ExactRational} from '../core/numeric-values.ts';
+import type {TemporalParse} from '../core/temporal-values.ts';
+import type {TiffByteOrder, TiffEntry} from './exif-tiff-types.ts';
+
+import {
+  coordinateToExifParts,
+  parseExifCoordinate,
+} from '../core/coordinate-values.ts';
+import {error, warning} from '../core/diagnostics.ts';
+import {
+  measureFromRational,
+  rational,
+  rationalToNumber,
+  resolutionFromPixelsPerCentimeter,
+  resolutionToPixelsPerCentimeter,
+} from '../core/numeric-values.ts';
+import {errorResult, ok} from '../core/result.ts';
+import {
+  formatExifDateTime,
+  formatExifOffset,
+  formatGpsDate,
+  formatGpsTime,
+  parseExifDateTime,
+  parseGpsDate,
+  parseGpsTime,
+} from '../core/temporal-values.ts';
+import {
+  decodeTiffEntryValue,
+  decodeTiffIntegers,
+  encodeTiffAscii,
+  encodeTiffNumbers,
+  encodeTiffRationals,
+} from './exif-tiff-values.ts';
+
+export interface TiffDateCompanions {
+  subsecond?: TiffEntry | null;
+  offset?: TiffEntry | null;
+}
+
+export interface TiffMeasureParse {
+  value: MeasureValue | null;
+  state: 'known' | 'incomplete' | 'invalid';
+  diagnostics: Array<Diagnostic>;
+}
+
+function invalidMeasure(diagnostic: Diagnostic): TiffMeasureParse {
+  return {value: null, state: 'invalid', diagnostics: [diagnostic]};
+}
+
+function asciiText(entry: TiffEntry, byteOrder: TiffByteOrder): Result<string> {
+  const decoded = decodeTiffEntryValue(entry, byteOrder);
+  if (!decoded.ok) {
+    return decoded;
+  }
+  return decoded.value.kind === 'ascii'
+    ? ok(decoded.value.text)
+    : errorResult(
+        'TIFF_VALUE_INVALID',
+        `Tag 0x${entry.tag.toString(16)} is not an ASCII TIFF field.`
+      );
+}
+
+function rationalValues(
+  entry: TiffEntry,
+  byteOrder: TiffByteOrder
+): Result<Array<ExactRational>> {
+  const decoded = decodeTiffEntryValue(entry, byteOrder);
+  if (!decoded.ok) {
+    return decoded;
+  }
+  return decoded.value.kind === 'rationals'
+    ? ok(decoded.value.values)
+    : errorResult(
+        'TIFF_VALUE_INVALID',
+        `Tag 0x${entry.tag.toString(16)} is not a rational TIFF field.`
+      );
+}
+
+export function decodeTiffExifDateTime(
+  entry: TiffEntry,
+  byteOrder: TiffByteOrder,
+  companions?: TiffDateCompanions
+): TemporalParse {
+  const dateText = asciiText(entry, byteOrder);
+  if (!dateText.ok) {
+    return {value: null, state: 'invalid', diagnostics: [dateText.error]};
+  }
+  const diagnostics: Array<Diagnostic> = [];
+  let subsecond: string | undefined;
+  if (companions?.subsecond) {
+    const decoded = asciiText(companions.subsecond, byteOrder);
+    if (decoded.ok) {
+      subsecond = decoded.value;
+    } else {
+      diagnostics.push(decoded.error);
+      subsecond = 'invalid';
+    }
+  }
+  let offset: string | undefined;
+  if (companions?.offset) {
+    const decoded = asciiText(companions.offset, byteOrder);
+    if (decoded.ok) {
+      offset = decoded.value;
+    } else {
+      diagnostics.push(decoded.error);
+      offset = 'invalid';
+    }
+  }
+  const parsed = parseExifDateTime(dateText.value, {
+    ...(subsecond === undefined ? null : {subsecond}),
+    ...(offset === undefined ? null : {offset}),
+  });
+  return {
+    value: parsed.value,
+    state:
+      parsed.state === 'invalid'
+        ? 'invalid'
+        : diagnostics.length > 0
+          ? 'incomplete'
+          : parsed.state,
+    diagnostics: [...parsed.diagnostics, ...diagnostics],
+  };
+}
+
+export function decodeTiffGpsDate(
+  entry: TiffEntry,
+  byteOrder: TiffByteOrder
+): TemporalParse {
+  const dateText = asciiText(entry, byteOrder);
+  if (!dateText.ok) {
+    return {value: null, state: 'invalid', diagnostics: [dateText.error]};
+  }
+  return parseGpsDate(dateText.value);
+}
+
+export function decodeTiffGpsTime(
+  entry: TiffEntry,
+  byteOrder: TiffByteOrder
+): TemporalParse {
+  const timeText = asciiText(entry, byteOrder);
+  if (!timeText.ok) {
+    return {value: null, state: 'invalid', diagnostics: [timeText.error]};
+  }
+  return parseGpsTime(timeText.value);
+}
+
+export function decodeTiffCoordinate(
+  entry: TiffEntry,
+  axis: 'latitude' | 'longitude',
+  byteOrder: TiffByteOrder,
+  reference?: TiffEntry | null
+): CoordinateParse {
+  const rationals = rationalValues(entry, byteOrder);
+  if (!rationals.ok) {
+    return {value: null, state: 'invalid', diagnostics: [rationals.error]};
+  }
+  if (rationals.value.length !== 3) {
+    return {
+      value: null,
+      state: 'invalid',
+      diagnostics: [
+        error(
+          'COORDINATE_INVALID',
+          'GPS coordinate needs degree, minute and second rationals.'
+        ),
+      ],
+    };
+  }
+  let referenceText: string | null = null;
+  if (reference) {
+    const decoded = asciiText(reference, byteOrder);
+    if (!decoded.ok) {
+      return {value: null, state: 'invalid', diagnostics: [decoded.error]};
+    }
+    referenceText = decoded.value;
+  }
+  const [degrees, minutes, seconds] = rationals.value;
+  return parseExifCoordinate(
+    [degrees!, minutes!, seconds!],
+    referenceText,
+    axis
+  );
+}
+
+export function decodeTiffGpsAltitude(
+  entry: TiffEntry,
+  byteOrder: TiffByteOrder,
+  reference?: TiffEntry | null
+): TiffMeasureParse {
+  const rationals = rationalValues(entry, byteOrder);
+  if (!rationals.ok) {
+    return invalidMeasure(rationals.error);
+  }
+  if (rationals.value.length !== 1) {
+    return invalidMeasure(
+      error('GPS_ALTITUDE_INVALID', 'GPS altitude needs one rational value.')
+    );
+  }
+  if (!reference) {
+    return {
+      value: null,
+      state: 'incomplete',
+      diagnostics: [
+        warning(
+          'GPS_ALTITUDE_REFERENCE_MISSING',
+          'GPS altitude has no above/below sea-level reference atom.'
+        ),
+      ],
+    };
+  }
+  const referenceValues = decodeTiffIntegers(reference, byteOrder);
+  if (!referenceValues.ok) {
+    return invalidMeasure(referenceValues.error);
+  }
+  if (referenceValues.value.length !== 1) {
+    return invalidMeasure(
+      error(
+        'GPS_ALTITUDE_INVALID',
+        'GPS altitude reference must be one integer value.'
+      )
+    );
+  }
+  const referenceValue = referenceValues.value[0]!;
+  if (referenceValue !== 0 && referenceValue !== 1) {
+    return invalidMeasure(
+      error(
+        'GPS_ALTITUDE_REFERENCE_INVALID',
+        `GPS altitude reference ${referenceValue} is not 0 or 1.`
+      )
+    );
+  }
+  const stored = rationals.value[0]!;
+  const magnitude = rationalToNumber(stored);
+  if (!Number.isFinite(magnitude)) {
+    return invalidMeasure(
+      error('GPS_ALTITUDE_INVALID', 'GPS altitude is not a finite rational.')
+    );
+  }
+  const negative = referenceValue === 1;
+  return {
+    value: {
+      kind: 'measure',
+      value: negative ? -magnitude : magnitude,
+      unit: 'm',
+      exact: {
+        numerator: negative ? -stored.numerator : stored.numerator,
+        denominator: stored.denominator,
+      },
+    },
+    state: 'known',
+    diagnostics: [],
+  };
+}
+
+export function decodeTiffResolution(
+  entry: TiffEntry,
+  byteOrder: TiffByteOrder,
+  unitEntry?: TiffEntry | null
+): TiffMeasureParse {
+  const rationals = rationalValues(entry, byteOrder);
+  if (!rationals.ok) {
+    return invalidMeasure(rationals.error);
+  }
+  if (rationals.value.length !== 1) {
+    return invalidMeasure(
+      error('RESOLUTION_INVALID', 'TIFF resolution needs one rational value.')
+    );
+  }
+  let unit = 2;
+  if (unitEntry) {
+    const decoded = decodeTiffIntegers(unitEntry, byteOrder);
+    if (!decoded.ok) {
+      return invalidMeasure(decoded.error);
+    }
+    if (decoded.value.length !== 1) {
+      return invalidMeasure(
+        error(
+          'RESOLUTION_UNIT_INVALID',
+          'ResolutionUnit must be one integer value.'
+        )
+      );
+    }
+    unit = decoded.value[0]!;
+  }
+  if (unit === 2) {
+    const value = measureFromRational(rationals.value[0]!, 'px/in');
+    return value === null
+      ? invalidMeasure(
+          error('RESOLUTION_INVALID', 'TIFF resolution is not finite.')
+        )
+      : {value, state: 'known', diagnostics: []};
+  }
+  if (unit === 3) {
+    const value = resolutionFromPixelsPerCentimeter(rationals.value[0]!);
+    return value === null
+      ? invalidMeasure(
+          error(
+            'RESOLUTION_INVALID',
+            'TIFF resolution conversion is not exact.'
+          )
+        )
+      : {value, state: 'known', diagnostics: []};
+  }
+  return invalidMeasure(
+    error(
+      'RESOLUTION_UNIT_INVALID',
+      `ResolutionUnit ${unit} has no px/in meaning.`
+    )
+  );
+}
+
+function rationalFromFiniteNumber(value: number): ExactRational | null {
+  if (!Number.isFinite(value)) {
+    return null;
+  }
+  if (Number.isInteger(value)) {
+    return rational(value, 1);
+  }
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(
+    value.toString()
+  );
+  if (!match) {
+    return null;
+  }
+  const fraction = match[3] ?? '';
+  const exponent = Number(match[4] ?? 0) - fraction.length;
+  let numerator = BigInt(`${match[1]}${match[2]}${fraction}`);
+  let denominator = 1n;
+  if (exponent >= 0) {
+    numerator *= 10n ** BigInt(exponent);
+  } else {
+    denominator *= 10n ** BigInt(-exponent);
+  }
+  let left = numerator < 0n ? -numerator : numerator;
+  let right = denominator;
+  while (right !== 0n) {
+    const remainder = left % right;
+    left = right;
+    right = remainder;
+  }
+  const divisor = left === 0n ? 1n : left;
+  numerator /= divisor;
+  denominator /= divisor;
+  const numeratorNumber = Number(numerator);
+  const denominatorNumber = Number(denominator);
+  if (
+    !Number.isSafeInteger(numeratorNumber) ||
+    !Number.isSafeInteger(denominatorNumber)
+  ) {
+    return null;
+  }
+  return {numerator: numeratorNumber, denominator: denominatorNumber};
+}
+
+function measureRational(value: MeasureValue): ExactRational | null {
+  if (value.exact) {
+    if (
+      !Number.isSafeInteger(value.exact.numerator) ||
+      !Number.isSafeInteger(value.exact.denominator) ||
+      value.exact.denominator === 0
+    ) {
+      return null;
+    }
+    return rational(value.exact.numerator, value.exact.denominator);
+  }
+  return rationalFromFiniteNumber(value.value);
+}
+
+export interface TiffDateBytes {
+  date: Uint8Array;
+  subsecond?: Uint8Array;
+  offset?: Uint8Array;
+}
+
+export function encodeTiffExifDateTime(
+  value: TemporalValue
+): Result<TiffDateBytes> {
+  const text = formatExifDateTime(value);
+  if (text === null) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'EXIF date requires a complete date and, when timed, a complete time.'
+    );
+  }
+  const date = encodeTiffAscii(text);
+  if (!date.ok) {
+    return date;
+  }
+  let subsecond: Uint8Array | undefined;
+  if (value.fractionalSecond !== undefined) {
+    if (!value.includesTime || !/^\d+$/.test(value.fractionalSecond)) {
+      return errorResult(
+        'VALUE_NOT_REPRESENTABLE',
+        'EXIF subsecond requires a timed value with decimal digits.'
+      );
+    }
+    const encoded = encodeTiffAscii(value.fractionalSecond);
+    if (!encoded.ok) {
+      return encoded;
+    }
+    subsecond = encoded.value;
+  }
+  let offset: Uint8Array | undefined;
+  if (value.zone === 'stated') {
+    if (value.utcOffsetMinutes === null) {
+      return errorResult(
+        'VALUE_NOT_REPRESENTABLE',
+        'Stated EXIF date values need an offset.'
+      );
+    }
+    const offsetText = formatExifOffset(value.utcOffsetMinutes);
+    if (offsetText === null) {
+      return errorResult(
+        'VALUE_NOT_REPRESENTABLE',
+        'EXIF offset must be within ±23:59.'
+      );
+    }
+    const encoded = encodeTiffAscii(offsetText);
+    if (!encoded.ok) {
+      return encoded;
+    }
+    offset = encoded.value;
+  } else if (value.zone !== 'floating') {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      `EXIF date fields cannot store the ${value.zone} zone.`
+    );
+  }
+  return ok({
+    date: date.value,
+    ...(subsecond === undefined ? null : {subsecond}),
+    ...(offset === undefined ? null : {offset}),
+  });
+}
+
+export function encodeTiffGpsDate(value: TemporalValue): Result<Uint8Array> {
+  if (!value.includesDate || value.includesTime) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'GPS date must contain only a calendar date.'
+    );
+  }
+  const text = formatGpsDate(value);
+  return text === null
+    ? errorResult(
+        'VALUE_NOT_REPRESENTABLE',
+        'GPS date requires year, month and day.'
+      )
+    : encodeTiffAscii(text);
+}
+
+export function encodeTiffGpsTime(value: TemporalValue): Result<Uint8Array> {
+  if (!value.includesTime || value.includesDate) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'GPS time must contain only a time of day.'
+    );
+  }
+  if (
+    value.fractionalSecond !== undefined &&
+    !/^\d+$/.test(value.fractionalSecond)
+  ) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'GPS time fraction must contain decimal digits.'
+    );
+  }
+  const text = formatGpsTime(value);
+  return text === null
+    ? errorResult(
+        'VALUE_NOT_REPRESENTABLE',
+        'GPS time requires hour, minute and second.'
+      )
+    : encodeTiffAscii(text);
+}
+
+export interface TiffCoordinateBytes {
+  degrees: Uint8Array;
+  reference: Uint8Array;
+}
+
+export function encodeTiffCoordinate(
+  value: CoordinateValue,
+  byteOrder: TiffByteOrder = 'little'
+): Result<TiffCoordinateBytes> {
+  const parts = coordinateToExifParts(value);
+  if (!parts.ok) {
+    return parts;
+  }
+  const degrees = encodeTiffRationals(parts.value.degrees, false, byteOrder);
+  if (!degrees.ok) {
+    return degrees;
+  }
+  const reference = encodeTiffAscii(parts.value.reference);
+  if (!reference.ok) {
+    return reference;
+  }
+  return ok({degrees: degrees.value, reference: reference.value});
+}
+
+export interface TiffResolutionBytes {
+  resolution: Uint8Array;
+  unit: Uint8Array;
+}
+
+export function encodeTiffResolution(
+  value: MeasureValue,
+  byteOrder: TiffByteOrder = 'little',
+  unit: 2 | 3 = 2
+): Result<TiffResolutionBytes> {
+  if (
+    value.unit !== 'px/in' ||
+    !Number.isFinite(value.value) ||
+    value.value <= 0
+  ) {
+    return errorResult(
+      'VALUE_INVALID',
+      'TIFF resolution must be a positive px/in measure.'
+    );
+  }
+  if (unit !== 2 && unit !== 3) {
+    return errorResult(
+      'VALUE_INVALID',
+      'ResolutionUnit must be 2 (inches) or 3 (centimetres).'
+    );
+  }
+  const exact = measureRational(value);
+  if (exact === null || exact.numerator <= 0) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'TIFF resolution has no exact positive rational representation.'
+    );
+  }
+  const stored =
+    unit === 3
+      ? resolutionToPixelsPerCentimeter(exact)
+      : rational(exact.numerator, exact.denominator);
+  if (stored === null) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'TIFF resolution cannot be converted exactly to pixels per centimetre.'
+    );
+  }
+  const resolution = encodeTiffRationals([stored], false, byteOrder);
+  if (!resolution.ok) {
+    return resolution;
+  }
+  const encodedUnit = encodeTiffNumbers(3, [unit], byteOrder);
+  if (!encodedUnit.ok) {
+    return encodedUnit;
+  }
+  return ok({resolution: resolution.value, unit: encodedUnit.value});
+}
+
+export interface TiffAltitudeBytes {
+  altitude: Uint8Array;
+  reference: Uint8Array;
+}
+
+export function encodeTiffGpsAltitude(
+  value: MeasureValue,
+  byteOrder: TiffByteOrder = 'little'
+): Result<TiffAltitudeBytes> {
+  if (value.unit !== 'm' || !Number.isFinite(value.value)) {
+    return errorResult(
+      'VALUE_INVALID',
+      'GPS altitude must be a finite metre measure.'
+    );
+  }
+  const exact = measureRational(value);
+  if (exact === null) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'GPS altitude has no exact rational representation.'
+    );
+  }
+  const magnitude: ExactRational = {
+    numerator: Math.abs(exact.numerator),
+    denominator: exact.denominator,
+  };
+  const altitude = encodeTiffRationals([magnitude], false, byteOrder);
+  if (!altitude.ok) {
+    return altitude;
+  }
+  const reference = encodeTiffNumbers(1, [value.value < 0 ? 1 : 0], byteOrder);
+  if (!reference.ok) {
+    return reference;
+  }
+  return ok({altitude: altitude.value, reference: reference.value});
+}

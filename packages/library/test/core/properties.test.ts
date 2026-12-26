@@ -24,7 +24,6 @@ import {
   temporalValuesEqual,
 } from '../../src/core/values.ts';
 import {
-  TIFF_TYPE_SIZES,
   buildTiff,
   decodeTiffEntryValue,
   encodeTiffAscii,
@@ -32,7 +31,7 @@ import {
   encodeTiffRationals,
   parseTiff,
 } from '../../src/codecs/exif-tiff.ts';
-import type {TiffEntry} from '../../src/codecs/exif-tiff.ts';
+import type {TiffDecodedValue} from '../../src/codecs/exif-tiff.ts';
 import {
   buildZip,
   parseZip,
@@ -231,6 +230,7 @@ describe('seeded property checks', () => {
         type: number;
         valueBytes: Uint8Array;
       }> = [];
+      const expectedValues: Array<TiffDecodedValue> = [];
       for (let index = 0; index < 8; index += 1) {
         const tag = 0x10_00 + index;
         const kind = randomInt(rand, 4);
@@ -241,6 +241,7 @@ describe('seeded property checks', () => {
             throw new Error(encoded.error.message);
           }
           entries.push({tag, type: 2, valueBytes: encoded.value});
+          expectedValues.push({kind: 'ascii', text});
         } else if (kind === 1) {
           const values = Array.from({length: 1 + randomInt(rand, 4)}, () =>
             randomInt(rand, 0xff_ff)
@@ -250,6 +251,7 @@ describe('seeded property checks', () => {
             throw new Error(encoded.error.message);
           }
           entries.push({tag, type: 3, valueBytes: encoded.value});
+          expectedValues.push({kind: 'integers', values});
         } else if (kind === 2) {
           const values = Array.from({length: 1 + randomInt(rand, 4)}, () =>
             randomInt(rand, 0xff_ff_ff_ff)
@@ -259,6 +261,7 @@ describe('seeded property checks', () => {
             throw new Error(encoded.error.message);
           }
           entries.push({tag, type: 4, valueBytes: encoded.value});
+          expectedValues.push({kind: 'integers', values});
         } else {
           const denominator = 1 + randomInt(rand, 1000);
           const numerator = randomInt(rand, 100_000);
@@ -271,6 +274,10 @@ describe('seeded property checks', () => {
             throw new Error(encoded.error.message);
           }
           entries.push({tag, type: 5, valueBytes: encoded.value});
+          expectedValues.push({
+            kind: 'rationals',
+            values: [{numerator, denominator}],
+          });
         }
       }
       const built = buildTiff({entries}, {byteOrder});
@@ -284,25 +291,15 @@ describe('seeded property checks', () => {
         continue;
       }
       const ifd0 = parsed.value.ifds[0]!;
-      for (const entry of entries) {
+      for (let index = 0; index < entries.length; index += 1) {
+        const entry = entries[index]!;
         const parsedEntry = ifd0.entries.find(
           (candidate) => candidate.tag === entry.tag
         )!;
-        const sourceEntry: TiffEntry = {
-          tag: entry.tag,
-          type: entry.type,
-          count: entry.valueBytes.length / TIFF_TYPE_SIZES[entry.type]!,
-          directoryOffset: 0,
-          index: 0,
-          typeKnown: true,
-          inline: true,
-          valueOffset: 0,
-          valueBytes: entry.valueBytes,
-          valueByteLength: entry.valueBytes.length,
-        };
-        expect(decodeTiffEntryValue(parsedEntry, byteOrder)).toEqual(
-          decodeTiffEntryValue(sourceEntry, byteOrder)
-        );
+        expect(decodeTiffEntryValue(parsedEntry, byteOrder)).toEqual({
+          ok: true,
+          value: expectedValues[index],
+        });
       }
     }
   });
