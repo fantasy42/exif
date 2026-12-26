@@ -5,6 +5,7 @@ import {DEFAULT_LIMITS} from '../core/limits.ts';
 import {errorResult, ok} from '../core/result.ts';
 import {containsInvalidXmlCharacter} from './xml-text.ts';
 import {
+  XINCLUDE_NAMESPACE,
   XMLNS_NAMESPACE,
   XML_NAMESPACE,
   escapeXmlAttribute,
@@ -501,10 +502,26 @@ export function buildXmpPacket(
       );
     }
     if (
+      (property.kind === 'simple' &&
+        containsInvalidXmlCharacter(property.text ?? '')) ||
+      (property.kind !== 'simple' &&
+        (property.items ?? []).some(
+          (item) =>
+            containsInvalidXmlCharacter(item.text) ||
+            (item.lang !== undefined && containsInvalidXmlCharacter(item.lang))
+        ))
+    ) {
+      return errorResult(
+        'XMP_BUILD_INVALID',
+        'XMP property text or language contains a character outside the XML character range.'
+      );
+    }
+    if (
       property.namespaceUri.length === 0 ||
       property.namespaceUri === RDF_NAMESPACE ||
       property.namespaceUri === XML_NAMESPACE ||
       property.namespaceUri === XMLNS_NAMESPACE ||
+      property.namespaceUri === XINCLUDE_NAMESPACE ||
       containsInvalidXmlCharacter(property.namespaceUri)
     ) {
       return errorResult(

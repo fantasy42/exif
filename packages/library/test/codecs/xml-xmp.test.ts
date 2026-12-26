@@ -753,6 +753,19 @@ describe('XMP packets and range edits', () => {
       {...base, namespaceUri: 'http://www.w3.org/XML/1998/namespace'},
       {...base, namespaceUri: 'http://www.w3.org/2000/xmlns/'},
       {...base, namespaceUri: 'urn:bad\u0000uri'},
+      {
+        ...base,
+        prefix: 'xi',
+        namespaceUri: 'http://www.w3.org/2001/XInclude',
+        localName: 'Thing',
+      },
+      {...base, text: 'a\u0000b'},
+      {...base, kind: 'alt' as const, items: [{text: 'a\u0000b'}]},
+      {
+        ...base,
+        kind: 'alt' as const,
+        items: [{text: 'x', lang: 'e\u0000n'}],
+      },
     ];
     for (const property of invalidProperties) {
       const builtProperty = buildXmpPacket([property]);
@@ -1022,6 +1035,10 @@ describe('XMP packets and range edits', () => {
       index === 0 ? {...chunk, totalLength: chunk.totalLength + 1} : chunk
     );
     expect(reassembleExtendedXmp(wrongLength).ok).toBe(false);
+    const wrongLaterLength = split.value.map((chunk, index) =>
+      index === 1 ? {...chunk, totalLength: chunk.totalLength + 1} : chunk
+    );
+    expect(reassembleExtendedXmp(wrongLaterLength).ok).toBe(false);
     expect(reassembleExtendedXmp([...split.value, firstChunk]).ok).toBe(false);
     expect(
       reassembleExtendedXmp([
