@@ -328,6 +328,40 @@ function makeIccProfile(type: 'desc' | 'mluc' = 'desc'): Uint8Array {
   return bytes;
 }
 
+function makeProfileWithDescription(descriptionBytes: Uint8Array): Uint8Array {
+  const total = 128 + 4 + 12 + descriptionBytes.length;
+  const bytes = new Uint8Array(total);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, total, false);
+  bytes[8] = 4;
+  bytes[9] = 3;
+  bytes.set([0x6d, 0x6e, 0x74, 0x72], 12);
+  bytes.set([0x52, 0x47, 0x42, 0x20], 16);
+  bytes.set([0x58, 0x59, 0x5a, 0x20], 20);
+  bytes.set([0x61, 0x63, 0x73, 0x70], 36);
+  view.setUint32(128, 1, false);
+  bytes.set(descriptionBytes.subarray(0, 4), 132);
+  view.setUint32(136, 144, false);
+  view.setUint32(140, descriptionBytes.length, false);
+  bytes.set(descriptionBytes, 144);
+  return bytes;
+}
+
+function makeJpegIccChunk(
+  sequence: number,
+  total: number,
+  data: Uint8Array
+): Uint8Array {
+  const chunk = new Uint8Array(
+    JPEG_ICC_PROFILE_HEADER.length + 2 + data.length
+  );
+  chunk.set(asciiEncoder.encode(JPEG_ICC_PROFILE_HEADER), 0);
+  chunk[JPEG_ICC_PROFILE_HEADER.length] = sequence;
+  chunk[JPEG_ICC_PROFILE_HEADER.length + 1] = total;
+  chunk.set(data, JPEG_ICC_PROFILE_HEADER.length + 2);
+  return chunk;
+}
+
 describe('ICC profiles and JPEG ICC chunks', () => {
   test('reads the header and desc/mluc descriptions without altering bytes', () => {
     for (const type of ['desc', 'mluc'] as const) {
@@ -375,32 +409,94 @@ describe('ICC profiles and JPEG ICC chunks', () => {
     expect(
       warning.ok && warning.value.diagnostics.map((item) => item.code)
     ).toContain('ICC_SIZE_MISMATCH');
+    for (const length of [12, 13, 14, 15]) {
+      const truncatedMluc = new Uint8Array(length);
+      truncatedMluc.set([0x6d, 0x6c, 0x75, 0x63], 0);
+      new DataView(truncatedMluc.buffer).setUint32(8, 1, false);
+      const truncated = parseIccProfile(
+        makeProfileWithDescription(truncatedMluc)
+      );
+      expect(truncated.ok).toBe(true);
+      if (truncated.ok) {
+        expect(truncated.value.description).toBeUndefined();
+        expect(truncated.value.diagnostics.map((item) => item.code)).toContain(
+          'ICC_DESCRIPTION_INVALID'
+        );
+      }
+    }
+    const oversizedDesc = new Uint8Array(12);
+    oversizedDesc.set([0x64, 0x65, 0x73, 0x63], 0);
+    new DataView(oversizedDesc.buffer).setUint32(8, 0xff_ff_ff_ff, false);
+    const oversized = parseIccProfile(
+      makeProfileWithDescription(oversizedDesc)
+    );
+    expect(oversized.ok).toBe(true);
+    if (oversized.ok) {
+      expect(oversized.value.description).toBeUndefined();
+      expect(oversized.value.diagnostics.map((item) => item.code)).toContain(
+        'ICC_DESCRIPTION_INVALID'
+      );
+    }
+    const malformedMluc = new Uint8Array(16);
+    malformedMluc.set([0x6d, 0x6c, 0x75, 0x63], 0);
+    const malformedMlucView = new DataView(malformedMluc.buffer);
+    malformedMlucView.setUint32(8, 1, false);
+    malformedMlucView.setUint32(12, 0, false);
+    const malformed = parseIccProfile(
+      makeProfileWithDescription(malformedMluc)
+    );
+    expect(malformed.ok).toBe(true);
+    if (malformed.ok) {
+      expect(malformed.value.description).toBeUndefined();
+      expect(malformed.value.diagnostics.map((item) => item.code)).toContain(
+        'ICC_DESCRIPTION_INVALID'
+      );
+    }
   });
 
   test('reassembles JPEG ICC chunks by sequence and rejects incomplete or duplicate sets', () => {
     const profile = makeIccProfile();
     const half = Math.ceil(profile.length / 2);
-    const first = new Uint8Array(JPEG_ICC_PROFILE_HEADER.length + 2 + half);
-    first.set(asciiEncoder.encode(JPEG_ICC_PROFILE_HEADER), 0);
-    first[JPEG_ICC_PROFILE_HEADER.length] = 1;
-    first[JPEG_ICC_PROFILE_HEADER.length + 1] = 2;
-    first.set(profile.subarray(0, half), JPEG_ICC_PROFILE_HEADER.length + 2);
-    const secondData = profile.subarray(half);
-    const second = new Uint8Array(
-      JPEG_ICC_PROFILE_HEADER.length + 2 + secondData.length
-    );
-    second.set(asciiEncoder.encode(JPEG_ICC_PROFILE_HEADER), 0);
-    second[JPEG_ICC_PROFILE_HEADER.length] = 2;
-    second[JPEG_ICC_PROFILE_HEADER.length + 1] = 2;
-    second.set(secondData, JPEG_ICC_PROFILE_HEADER.length + 2);
+    const first = makeJpegIccChunk(1, 2, profile.subarray(0, half));
+    const second = makeJpegIccChunk(2, 2, profile.subarray(half));
     expect(parseJpegIccChunk(first)).toMatchObject({
       ok: true,
       value: {sequence: 1, total: 2},
     });
     const rebuilt = reassembleJpegIccChunks([first, second]);
     expect(rebuilt.ok && rebuilt.value).toEqual(profile);
+    const reversed = reassembleJpegIccChunks([second, first]);
+    expect(reversed.ok && reversed.value).toEqual(profile);
     expect(reassembleJpegIccChunks([first]).ok).toBe(false);
     expect(reassembleJpegIccChunks([first, first]).ok).toBe(false);
+    const disagreeingSecond = second.slice();
+    disagreeingSecond[JPEG_ICC_PROFILE_HEADER.length + 1] = 3;
+    expect(parseJpegIccChunk(disagreeingSecond)).toMatchObject({
+      ok: true,
+      value: {sequence: 2, total: 3},
+    });
+    expect(reassembleJpegIccChunks([first, disagreeingSecond]).ok).toBe(false);
+    for (const [sequence, total] of [
+      [0, 2],
+      [3, 2],
+      [1, 0],
+    ] as const) {
+      expect(
+        parseJpegIccChunk(
+          makeJpegIccChunk(sequence, total, new Uint8Array([1]))
+        ).ok
+      ).toBe(false);
+    }
+    const duplicatedSequence = makeJpegIccChunk(
+      1,
+      3,
+      profile.subarray(0, half)
+    );
+    const third = makeJpegIccChunk(3, 3, new Uint8Array([3]));
+    expect(
+      reassembleJpegIccChunks([duplicatedSequence, duplicatedSequence, third])
+        .ok
+    ).toBe(false);
     const bad = first.slice();
     bad[0] = 0;
     expect(parseJpegIccChunk(bad).ok).toBe(false);

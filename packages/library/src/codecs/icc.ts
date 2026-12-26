@@ -1,6 +1,7 @@
+import type {Diagnostic, Limits, Result} from '../core/model.ts';
+
 import {DEFAULT_LIMITS} from '../core/limits.ts';
 import {errorResult, ok} from '../core/result.ts';
-import type {Diagnostic, Limits, Result} from '../core/model.ts';
 import {decodeAscii, decodeUtf16} from '../core/values.ts';
 
 export const ICC_HEADER_SIZE = 128;
@@ -232,6 +233,16 @@ function decodeIccDescription(
         };
   }
   if (signature.value === 'mluc') {
+    if (data.byteLength < 16) {
+      return {
+        ok: false,
+        error: {
+          code: 'ICC_DESCRIPTION_INVALID',
+          severity: 'warning',
+          message: 'ICC mluc tag is truncated.',
+        },
+      };
+    }
     const count = view.getUint32(8, false);
     const recordSize = view.getUint32(12, false);
     if (recordSize < 12 || count > 1024) {
