@@ -15,8 +15,11 @@ import {
 import {
   BASELINE_IMAGE_FIELD_IDS,
   FIELD_DEFINITIONS,
+  getImageAddHome,
   getFieldDefinition,
+  hasImageAddHome,
   isFieldId,
+  selectImageAddHome,
 } from '../../src/core/registry.ts';
 import {
   apertureFromApex,
@@ -146,13 +149,445 @@ describe('limits', () => {
   });
 });
 
+const exifMapping = (
+  ifd: string,
+  tag: number,
+  role: 'value' | 'companion' = 'value'
+) => ({ifd, tag, role});
+const iptcMapping = (record: number, dataset: number) => ({
+  record,
+  dataset,
+});
+
 describe('field registry', () => {
+  const namespaces = {
+    dc: 'http://purl.org/dc/elements/1.1/',
+    exif: 'http://ns.adobe.com/exif/1.0/',
+    exifEX: 'http://cipa.jp/exif/1.0/',
+    tiff: 'http://ns.adobe.com/tiff/1.0/',
+    xmp: 'http://ns.adobe.com/xap/1.0/',
+  } as const;
+  const xmpMapping = (
+    namespace: keyof typeof namespaces,
+    localName: string
+  ) => ({namespace: namespaces[namespace], localName});
+
   test('contains the accepted 37 baseline image fields', () => {
     expect(BASELINE_IMAGE_FIELD_IDS).toHaveLength(37);
     expect(new Set(BASELINE_IMAGE_FIELD_IDS).size).toBe(37);
     expect(BASELINE_IMAGE_FIELD_IDS).toContain('gps.latitude');
     expect(BASELINE_IMAGE_FIELD_IDS).toContain('gps.date');
     expect(BASELINE_IMAGE_FIELD_IDS).not.toContain('gps.dateTime');
+  });
+
+  test('matches the accepted baseline mapping table', () => {
+    type ExifExpectation = ReturnType<typeof exifMapping>;
+    type XmpExpectation = ReturnType<typeof xmpMapping>;
+    type IptcExpectation = ReturnType<typeof iptcMapping>;
+    interface ExpectedDefinition {
+      valueKind: string;
+      unit?: string;
+      codeScheme?: string;
+      exif?: Array<ExifExpectation>;
+      xmp?: Array<XmpExpectation>;
+      iptc?: Array<IptcExpectation>;
+      addable?: boolean;
+    }
+    const expected: Record<string, ExpectedDefinition> = {
+      'gps.latitude': {
+        valueKind: 'coordinate',
+        exif: [
+          exifMapping('gps', 0x00_02),
+          exifMapping('gps', 0x00_01, 'companion'),
+        ],
+        xmp: [xmpMapping('exif', 'GPSLatitude')],
+      },
+      'gps.longitude': {
+        valueKind: 'coordinate',
+        exif: [
+          exifMapping('gps', 0x00_04),
+          exifMapping('gps', 0x00_03, 'companion'),
+        ],
+        xmp: [xmpMapping('exif', 'GPSLongitude')],
+      },
+      'gps.altitude': {
+        valueKind: 'measure',
+        unit: 'm',
+        exif: [
+          exifMapping('gps', 0x00_06),
+          exifMapping('gps', 0x00_05, 'companion'),
+        ],
+        xmp: [
+          xmpMapping('exif', 'GPSAltitude'),
+          xmpMapping('exif', 'GPSAltitudeRef'),
+        ],
+      },
+      'gps.date': {
+        valueKind: 'temporal',
+        exif: [exifMapping('gps', 0x00_1d)],
+      },
+      'gps.time': {
+        valueKind: 'temporal',
+        exif: [exifMapping('gps', 0x00_07)],
+      },
+      'camera.make': {
+        valueKind: 'text',
+        exif: [exifMapping('ifd0', 0x01_0f)],
+        xmp: [xmpMapping('tiff', 'Make')],
+      },
+      'camera.model': {
+        valueKind: 'text',
+        exif: [exifMapping('ifd0', 0x01_10)],
+        xmp: [xmpMapping('tiff', 'Model')],
+      },
+      'camera.software': {
+        valueKind: 'text',
+        exif: [exifMapping('ifd0', 0x01_31)],
+        xmp: [xmpMapping('tiff', 'Software'), xmpMapping('xmp', 'CreatorTool')],
+      },
+      'lens.model': {
+        valueKind: 'text',
+        exif: [exifMapping('exif', 0xa4_34)],
+        xmp: [xmpMapping('exifEX', 'LensModel')],
+      },
+      'lens.make': {
+        valueKind: 'text',
+        exif: [exifMapping('exif', 0xa4_33)],
+        xmp: [xmpMapping('exifEX', 'LensMake')],
+      },
+      'camera.serialNumber': {
+        valueKind: 'text',
+        exif: [exifMapping('exif', 0xa4_31)],
+        xmp: [xmpMapping('exifEX', 'BodySerialNumber')],
+      },
+      'exposure.shutterSpeed': {
+        valueKind: 'measure',
+        unit: 's',
+        exif: [exifMapping('exif', 0x82_9a), exifMapping('exif', 0x92_01)],
+        xmp: [
+          xmpMapping('exif', 'ExposureTime'),
+          xmpMapping('exif', 'ShutterSpeedValue'),
+        ],
+      },
+      'exposure.aperture': {
+        valueKind: 'measure',
+        unit: 'f-number',
+        exif: [exifMapping('exif', 0x82_9d), exifMapping('exif', 0x92_02)],
+        xmp: [
+          xmpMapping('exif', 'FNumber'),
+          xmpMapping('exif', 'ApertureValue'),
+        ],
+      },
+      'exposure.iso': {
+        valueKind: 'measure',
+        unit: 'ISO',
+        exif: [exifMapping('exif', 0x88_27)],
+        xmp: [
+          xmpMapping('exifEX', 'PhotographicSensitivity'),
+          xmpMapping('exif', 'ISOSpeedRatings'),
+        ],
+      },
+      'lens.focalLength': {
+        valueKind: 'measure',
+        unit: 'mm',
+        exif: [exifMapping('exif', 0x92_0a)],
+        xmp: [xmpMapping('exif', 'FocalLength')],
+      },
+      'lens.focalLength35mm': {
+        valueKind: 'measure',
+        unit: 'mm',
+        exif: [exifMapping('exif', 0xa4_05)],
+        xmp: [xmpMapping('exif', 'FocalLengthIn35mmFilm')],
+      },
+      'exposure.flash': {
+        valueKind: 'flash',
+        exif: [exifMapping('exif', 0x92_09)],
+        xmp: [xmpMapping('exif', 'Flash')],
+      },
+      'exposure.whiteBalance': {
+        valueKind: 'code',
+        codeScheme: 'exif.whiteBalance',
+        exif: [exifMapping('exif', 0xa4_03)],
+        xmp: [xmpMapping('exif', 'WhiteBalance')],
+      },
+      'exposure.meteringMode': {
+        valueKind: 'code',
+        codeScheme: 'exif.meteringMode',
+        exif: [exifMapping('exif', 0x92_07)],
+        xmp: [xmpMapping('exif', 'MeteringMode')],
+      },
+      'exposure.mode': {
+        valueKind: 'code',
+        codeScheme: 'exif.exposureMode',
+        exif: [exifMapping('exif', 0xa4_02)],
+        xmp: [xmpMapping('exif', 'ExposureMode')],
+      },
+      'exposure.digitalZoom': {
+        valueKind: 'measure',
+        unit: 'ratio',
+        exif: [exifMapping('exif', 0xa4_04)],
+        xmp: [xmpMapping('exif', 'DigitalZoomRatio')],
+      },
+      'exposure.contrast': {
+        valueKind: 'code',
+        codeScheme: 'exif.contrast',
+        exif: [exifMapping('exif', 0xa4_08)],
+        xmp: [xmpMapping('exif', 'Contrast')],
+      },
+      'exposure.saturation': {
+        valueKind: 'code',
+        codeScheme: 'exif.saturation',
+        exif: [exifMapping('exif', 0xa4_09)],
+        xmp: [xmpMapping('exif', 'Saturation')],
+      },
+      'exposure.sharpness': {
+        valueKind: 'code',
+        codeScheme: 'exif.sharpness',
+        exif: [exifMapping('exif', 0xa4_0a)],
+        xmp: [xmpMapping('exif', 'Sharpness')],
+      },
+      'exposure.sceneType': {
+        valueKind: 'code',
+        codeScheme: 'exif.sceneType',
+        exif: [exifMapping('exif', 0xa3_01)],
+        xmp: [xmpMapping('exif', 'SceneType')],
+      },
+      'date.taken': {
+        valueKind: 'temporal',
+        exif: [
+          exifMapping('exif', 0x90_03),
+          exifMapping('exif', 0x92_91, 'companion'),
+          exifMapping('exif', 0x90_11, 'companion'),
+        ],
+        xmp: [xmpMapping('exif', 'DateTimeOriginal')],
+      },
+      'date.created': {
+        valueKind: 'temporal',
+        exif: [
+          exifMapping('exif', 0x90_04),
+          exifMapping('exif', 0x92_92, 'companion'),
+          exifMapping('exif', 0x90_12, 'companion'),
+        ],
+        xmp: [
+          xmpMapping('exif', 'DateTimeDigitized'),
+          xmpMapping('xmp', 'CreateDate'),
+        ],
+        iptc: [iptcMapping(2, 55), iptcMapping(2, 60)],
+      },
+      'date.modified': {
+        valueKind: 'temporal',
+        exif: [
+          exifMapping('ifd0', 0x01_32),
+          exifMapping('exif', 0x92_90, 'companion'),
+          exifMapping('exif', 0x90_10, 'companion'),
+        ],
+        xmp: [xmpMapping('xmp', 'ModifyDate')],
+      },
+      description: {
+        valueKind: 'text',
+        exif: [exifMapping('ifd0', 0x01_0e)],
+        xmp: [xmpMapping('dc', 'description')],
+        iptc: [iptcMapping(2, 120)],
+      },
+      author: {
+        valueKind: 'text-list',
+        exif: [exifMapping('ifd0', 0x01_3b)],
+        xmp: [xmpMapping('dc', 'creator')],
+        iptc: [iptcMapping(2, 80)],
+      },
+      copyright: {
+        valueKind: 'text',
+        exif: [exifMapping('ifd0', 0x82_98)],
+        xmp: [xmpMapping('dc', 'rights')],
+        iptc: [iptcMapping(2, 116)],
+      },
+      comment: {
+        valueKind: 'text',
+        exif: [exifMapping('exif', 0x92_86)],
+        xmp: [xmpMapping('exif', 'UserComment')],
+      },
+      'technical.colorSpace': {
+        valueKind: 'code',
+        codeScheme: 'exif.colorSpace',
+        exif: [exifMapping('exif', 0xa0_01)],
+        xmp: [xmpMapping('exif', 'ColorSpace')],
+      },
+      'technical.orientation': {
+        valueKind: 'code',
+        codeScheme: 'exif.orientation',
+        exif: [exifMapping('ifd0', 0x01_12)],
+        xmp: [xmpMapping('tiff', 'Orientation')],
+      },
+      'technical.bitsPerChannel': {
+        valueKind: 'integer-list',
+        exif: [exifMapping('ifd0', 0x01_02)],
+        xmp: [xmpMapping('tiff', 'BitsPerSample')],
+        addable: false,
+      },
+      'technical.xResolution': {
+        valueKind: 'measure',
+        unit: 'px/in',
+        exif: [
+          exifMapping('ifd0', 0x01_1a),
+          exifMapping('ifd0', 0x01_28, 'companion'),
+        ],
+        xmp: [
+          xmpMapping('tiff', 'XResolution'),
+          xmpMapping('tiff', 'ResolutionUnit'),
+        ],
+      },
+      'technical.yResolution': {
+        valueKind: 'measure',
+        unit: 'px/in',
+        exif: [
+          exifMapping('ifd0', 0x01_1b),
+          exifMapping('ifd0', 0x01_28, 'companion'),
+        ],
+        xmp: [
+          xmpMapping('tiff', 'YResolution'),
+          xmpMapping('tiff', 'ResolutionUnit'),
+        ],
+      },
+    };
+
+    expect(Object.keys(expected).sort()).toEqual(
+      [...BASELINE_IMAGE_FIELD_IDS].sort()
+    );
+    for (const [id, value] of Object.entries(expected)) {
+      const definition = getFieldDefinition(id);
+      expect(definition?.id, id).toBe(id);
+      expect(definition?.valueKind, id).toBe(value.valueKind);
+      expect(definition?.unit, id).toBe(value.unit);
+      expect(definition?.codeScheme, id).toBe(value.codeScheme);
+      expect(definition?.exif ?? [], id).toEqual(value.exif ?? []);
+      expect(definition?.xmp ?? [], id).toEqual(value.xmp ?? []);
+      expect(definition?.iptc ?? [], id).toEqual(value.iptc ?? []);
+      expect(definition?.baselineImage, id).toBe(true);
+      expect(definition?.image, id).toEqual(
+        value.addable === false
+          ? {addable: false}
+          : {addable: true, primaryFamily: 'exif'}
+      );
+    }
+  });
+
+  test('resolves the accepted field ambiguities and rejected XMP names', () => {
+    expect(getFieldDefinition('exposure.sceneType')?.exif).toEqual([
+      exifMapping('exif', 0xa3_01),
+    ]);
+    expect(getFieldDefinition('exposure.sceneType')?.xmp).toEqual([
+      xmpMapping('exif', 'SceneType'),
+    ]);
+    expect(getFieldDefinition('exposure.sceneCaptureType')?.exif).toEqual([
+      exifMapping('exif', 0xa4_06),
+    ]);
+    expect(getFieldDefinition('exposure.sceneCaptureType')?.xmp).toEqual([
+      xmpMapping('exif', 'SceneCaptureType'),
+    ]);
+    expect(getFieldDefinition('camera.serialNumber')?.exif).toEqual([
+      exifMapping('exif', 0xa4_31),
+    ]);
+    expect(getFieldDefinition('lens.serialNumber')?.exif).toEqual([
+      exifMapping('exif', 0xa4_35),
+    ]);
+    expect(getFieldDefinition('camera.serialNumber')?.xmp).toEqual([
+      xmpMapping('exifEX', 'BodySerialNumber'),
+    ]);
+    expect(getFieldDefinition('lens.serialNumber')?.xmp).toEqual([
+      xmpMapping('exifEX', 'LensSerialNumber'),
+    ]);
+    expect(getFieldDefinition('camera.software')?.xmp).toEqual([
+      xmpMapping('tiff', 'Software'),
+      xmpMapping('xmp', 'CreatorTool'),
+    ]);
+    expect(getFieldDefinition('date.created')?.xmp).toEqual([
+      xmpMapping('exif', 'DateTimeDigitized'),
+      xmpMapping('xmp', 'CreateDate'),
+    ]);
+    const xmpMappings = FIELD_DEFINITIONS.flatMap(
+      (definition) => definition.xmp ?? []
+    );
+    expect(xmpMappings).not.toContainEqual(xmpMapping('exif', 'ISO'));
+    expect(
+      xmpMappings.some(
+        (mapping) =>
+          mapping.localName === 'LensModel' &&
+          mapping.namespace !== namespaces.exifEX
+      )
+    ).toBe(false);
+  });
+
+  test('selects recorded primary-family add homes without silent fallback', () => {
+    for (const definition of FIELD_DEFINITIONS) {
+      const id = definition.id;
+      const home = getImageAddHome(id);
+      expect(hasImageAddHome(id), id).toBe(home !== undefined);
+      if (!definition.image.addable) {
+        expect(home, id).toBeUndefined();
+        expect(definition.image.primaryFamily, id).toBeUndefined();
+        continue;
+      }
+      expect(home, id).toBeDefined();
+      expect(home?.family, id).toBe(definition.image.primaryFamily);
+      if (home?.family === 'exif') {
+        expect(home.mapping, id).toEqual(
+          definition.exif?.find((mapping) => mapping.role === 'value')
+        );
+      } else if (home?.family === 'xmp') {
+        expect(home.mapping, id).toEqual(definition.xmp?.[0]);
+      } else if (home?.family === 'iptc') {
+        expect(home.mapping, id).toEqual(definition.iptc?.[0]);
+      }
+    }
+    expect(getImageAddHome('comment')).toEqual({
+      family: 'exif',
+      mapping: exifMapping('exif', 0x92_86),
+    });
+    expect(getFieldDefinition('comment')?.xmp).toEqual([
+      xmpMapping('exif', 'UserComment'),
+    ]);
+    expect(selectImageAddHome('comment', ['xmp', 'iptc'])).toBeUndefined();
+    expect(selectImageAddHome('comment', ['exif'])).toEqual(
+      getImageAddHome('comment')
+    );
+    expect(getImageAddHome('gps.dateTime')).toEqual({
+      family: 'xmp',
+      mapping: xmpMapping('exif', 'GPSTimeStamp'),
+    });
+    expect(selectImageAddHome('gps.dateTime', ['exif'])).toBeUndefined();
+    expect(getImageAddHome('technical.bitsPerChannel')).toBeUndefined();
+    expect(hasImageAddHome('document.title')).toBe(false);
+  });
+
+  test('validates values against the definitions they are resolved from', () => {
+    for (const definition of FIELD_DEFINITIONS) {
+      if (definition.valueKind === 'measure') {
+        const result = normalizeValueInput(definition, 2);
+        expect(result.ok && result.value, definition.id).toEqual({
+          kind: 'measure',
+          value: 2,
+          unit: definition.unit,
+        });
+      }
+      if (definition.valueKind === 'code') {
+        expect(
+          normalizeValueInput(definition, {
+            kind: 'code',
+            scheme: definition.codeScheme!,
+            code: '0',
+          }).ok,
+          definition.id
+        ).toBe(true);
+        expect(
+          normalizeValueInput(definition, {
+            kind: 'code',
+            scheme: 'exif.notRegistered',
+            code: '0',
+          }).ok,
+          definition.id
+        ).toBe(false);
+      }
+    }
   });
 
   test('keeps read-only bits and code schemes in registry data', () => {

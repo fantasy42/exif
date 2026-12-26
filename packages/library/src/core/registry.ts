@@ -24,13 +24,20 @@ export interface IptcMapping {
   dataset: number;
 }
 
+export type ImageAddFamily = 'exif' | 'xmp' | 'iptc';
+
+export type ImageAddHome =
+  | {family: 'exif'; mapping: ExifMapping}
+  | {family: 'xmp'; mapping: XmpMapping}
+  | {family: 'iptc'; mapping: IptcMapping};
+
 export interface FieldDefinition {
   id: string;
   valueKind: ValueKind;
   unit?: UnitId;
   codeScheme?: string;
   baselineImage: boolean;
-  image: {addable: boolean};
+  image: {addable: boolean; primaryFamily?: ImageAddFamily};
   document?: {pdfInfo?: string; officeCore?: string; officeExtended?: string};
   exif?: ReadonlyArray<ExifMapping>;
   xmp?: ReadonlyArray<XmpMapping>;
@@ -75,7 +82,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'gps.latitude',
     valueKind: 'coordinate',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('gps', 0x00_02), at('gps', 0x00_01, 'companion')],
     xmp: [xmp(EXIF_NS, 'GPSLatitude')],
   },
@@ -83,7 +90,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'gps.longitude',
     valueKind: 'coordinate',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('gps', 0x00_04), at('gps', 0x00_03, 'companion')],
     xmp: [xmp(EXIF_NS, 'GPSLongitude')],
   },
@@ -92,29 +99,29 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'm',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('gps', 0x00_06), at('gps', 0x00_05, 'companion')],
-    xmp: [xmp(EXIF_NS, 'GPSAltitude')],
+    xmp: [xmp(EXIF_NS, 'GPSAltitude'), xmp(EXIF_NS, 'GPSAltitudeRef')],
   },
   {
     id: 'gps.date',
     valueKind: 'temporal',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('gps', 0x00_1d)],
   },
   {
     id: 'gps.time',
     valueKind: 'temporal',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('gps', 0x00_07)],
   },
   {
     id: 'camera.make',
     valueKind: 'text',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('ifd0', 0x01_0f)],
     xmp: [xmp(TIFF_NS, 'Make')],
   },
@@ -122,7 +129,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'camera.model',
     valueKind: 'text',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('ifd0', 0x01_10)],
     xmp: [xmp(TIFF_NS, 'Model')],
   },
@@ -130,7 +137,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'camera.software',
     valueKind: 'text',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('ifd0', 0x01_31)],
     xmp: [xmp(TIFF_NS, 'Software'), xmp(XMP_NS, 'CreatorTool')],
   },
@@ -138,7 +145,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'lens.model',
     valueKind: 'text',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_34)],
     xmp: [xmp(EXIFEX_NS, 'LensModel')],
   },
@@ -146,7 +153,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'lens.make',
     valueKind: 'text',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_33)],
     xmp: [xmp(EXIFEX_NS, 'LensMake')],
   },
@@ -154,7 +161,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'camera.serialNumber',
     valueKind: 'text',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_31)],
     xmp: [xmp(EXIFEX_NS, 'BodySerialNumber')],
   },
@@ -163,7 +170,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 's',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x82_9a), at('exif', 0x92_01)],
     xmp: [xmp(EXIF_NS, 'ExposureTime'), xmp(EXIF_NS, 'ShutterSpeedValue')],
   },
@@ -172,7 +179,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'f-number',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x82_9d), at('exif', 0x92_02)],
     xmp: [xmp(EXIF_NS, 'FNumber'), xmp(EXIF_NS, 'ApertureValue')],
   },
@@ -181,7 +188,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'ISO',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x88_27)],
     xmp: [
       xmp(EXIFEX_NS, 'PhotographicSensitivity'),
@@ -193,7 +200,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'mm',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x92_0a)],
     xmp: [xmp(EXIF_NS, 'FocalLength')],
   },
@@ -202,7 +209,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'mm',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_05)],
     xmp: [xmp(EXIF_NS, 'FocalLengthIn35mmFilm')],
   },
@@ -210,7 +217,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'exposure.flash',
     valueKind: 'flash',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x92_09)],
     xmp: [xmp(EXIF_NS, 'Flash')],
   },
@@ -219,7 +226,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.whiteBalance',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_03)],
     xmp: [xmp(EXIF_NS, 'WhiteBalance')],
   },
@@ -228,7 +235,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.meteringMode',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x92_07)],
     xmp: [xmp(EXIF_NS, 'MeteringMode')],
   },
@@ -237,7 +244,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.exposureMode',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_02)],
     xmp: [xmp(EXIF_NS, 'ExposureMode')],
   },
@@ -246,7 +253,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'ratio',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_04)],
     xmp: [xmp(EXIF_NS, 'DigitalZoomRatio')],
   },
@@ -255,7 +262,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.contrast',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_08)],
     xmp: [xmp(EXIF_NS, 'Contrast')],
   },
@@ -264,7 +271,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.saturation',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_09)],
     xmp: [xmp(EXIF_NS, 'Saturation')],
   },
@@ -273,7 +280,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.sharpness',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_0a)],
     xmp: [xmp(EXIF_NS, 'Sharpness')],
   },
@@ -282,7 +289,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.sceneType',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa3_01)],
     xmp: [xmp(EXIF_NS, 'SceneType')],
   },
@@ -290,7 +297,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'date.taken',
     valueKind: 'temporal',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [
       at('exif', 0x90_03),
       at('exif', 0x92_91, 'companion'),
@@ -302,7 +309,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'date.created',
     valueKind: 'temporal',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [
       at('exif', 0x90_04),
       at('exif', 0x92_92, 'companion'),
@@ -315,7 +322,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'date.modified',
     valueKind: 'temporal',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [
       at('ifd0', 0x01_32),
       at('exif', 0x92_90, 'companion'),
@@ -327,7 +334,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'description',
     valueKind: 'text',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('ifd0', 0x01_0e)],
     xmp: [xmp(DC_NS, 'description')],
     iptc: [iptc(2, 120)],
@@ -336,7 +343,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'author',
     valueKind: 'text-list',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('ifd0', 0x01_3b)],
     xmp: [xmp(DC_NS, 'creator')],
     iptc: [iptc(2, 80)],
@@ -345,7 +352,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'copyright',
     valueKind: 'text',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('ifd0', 0x82_98)],
     xmp: [xmp(DC_NS, 'rights')],
     iptc: [iptc(2, 116)],
@@ -354,7 +361,7 @@ const BASELINE: Array<FieldDefinition> = [
     id: 'comment',
     valueKind: 'text',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x92_86)],
     xmp: [xmp(EXIF_NS, 'UserComment')],
   },
@@ -363,7 +370,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.colorSpace',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa0_01)],
     xmp: [xmp(EXIF_NS, 'ColorSpace')],
   },
@@ -372,7 +379,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.orientation',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('ifd0', 0x01_12)],
     xmp: [xmp(TIFF_NS, 'Orientation')],
   },
@@ -389,7 +396,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'px/in',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('ifd0', 0x01_1a), at('ifd0', 0x01_28, 'companion')],
     xmp: [xmp(TIFF_NS, 'XResolution'), xmp(TIFF_NS, 'ResolutionUnit')],
   },
@@ -398,7 +405,7 @@ const BASELINE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'px/in',
     baselineImage: true,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('ifd0', 0x01_1b), at('ifd0', 0x01_28, 'companion')],
     xmp: [xmp(TIFF_NS, 'YResolution'), xmp(TIFF_NS, 'ResolutionUnit')],
   },
@@ -409,14 +416,14 @@ const EXTRA_IMAGE: Array<FieldDefinition> = [
     id: 'gps.dateTime',
     valueKind: 'temporal',
     baselineImage: false,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'xmp'},
     xmp: [xmp(EXIF_NS, 'GPSTimeStamp')],
   },
   {
     id: 'lens.serialNumber',
     valueKind: 'text',
     baselineImage: false,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_35)],
     xmp: [xmp(EXIFEX_NS, 'LensSerialNumber')],
   },
@@ -425,7 +432,7 @@ const EXTRA_IMAGE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.sensitivityType',
     baselineImage: false,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x88_30)],
   },
   {
@@ -433,7 +440,7 @@ const EXTRA_IMAGE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'ISO',
     baselineImage: false,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x88_31)],
   },
   {
@@ -441,7 +448,7 @@ const EXTRA_IMAGE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'ISO',
     baselineImage: false,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x88_32)],
   },
   {
@@ -449,7 +456,7 @@ const EXTRA_IMAGE: Array<FieldDefinition> = [
     valueKind: 'measure',
     unit: 'ISO',
     baselineImage: false,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x88_33)],
   },
   {
@@ -457,7 +464,7 @@ const EXTRA_IMAGE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.exposureProgram',
     baselineImage: false,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0x88_22)],
   },
   {
@@ -465,8 +472,9 @@ const EXTRA_IMAGE: Array<FieldDefinition> = [
     valueKind: 'code',
     codeScheme: 'exif.sceneCaptureType',
     baselineImage: false,
-    image: {addable: true},
+    image: {addable: true, primaryFamily: 'exif'},
     exif: [at('exif', 0xa4_06)],
+    xmp: [xmp(EXIF_NS, 'SceneCaptureType')],
   },
 ];
 
@@ -735,6 +743,40 @@ export function getFieldDefinition(id: FieldId): FieldDefinition | undefined {
   return undefined;
 }
 
+const IMAGE_ADD_FAMILIES: ReadonlyArray<ImageAddFamily> = [
+  'exif',
+  'xmp',
+  'iptc',
+];
+
+export function selectImageAddHome(
+  id: FieldId,
+  availableFamilies: ReadonlyArray<ImageAddFamily>
+): ImageAddHome | undefined {
+  const definition = getFieldDefinition(id);
+  if (!definition?.image.addable) {
+    return undefined;
+  }
+  const family = definition.image.primaryFamily;
+  if (!family || !availableFamilies.includes(family)) {
+    return undefined;
+  }
+  if (family === 'exif') {
+    const mapping = definition.exif?.find((entry) => entry.role === 'value');
+    return mapping ? {family, mapping} : undefined;
+  }
+  if (family === 'xmp') {
+    const mapping = definition.xmp?.[0];
+    return mapping ? {family, mapping} : undefined;
+  }
+  const mapping = definition.iptc?.[0];
+  return mapping ? {family, mapping} : undefined;
+}
+
+export function getImageAddHome(id: FieldId): ImageAddHome | undefined {
+  return selectImageAddHome(id, IMAGE_ADD_FAMILIES);
+}
+
 export function hasImageAddHome(id: FieldId): boolean {
-  return getFieldDefinition(id)?.image.addable === true;
+  return getImageAddHome(id) !== undefined;
 }
