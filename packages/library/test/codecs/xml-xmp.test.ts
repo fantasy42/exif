@@ -683,7 +683,84 @@ describe('XMP packets and range edits', () => {
       'A',
       'B',
     ]);
+    const keywords = getXmpProperty(
+      parsed.value,
+      'http://ns.adobe.com/pdf/1.3/',
+      'Keywords'
+    );
+    expect(keywords?.value.kind).toBe('bag');
+    expect(keywords?.value.children?.map((item) => item.text)).toEqual([
+      'one',
+      'two',
+    ]);
     expect(xmpValueLeaves(title!.value)).toHaveLength(2);
+  });
+
+  test('parses qualifiers and retains unknown property raw values', () => {
+    const source = encoder.encode(
+      `<rdf:RDF xmlns:rdf="${RDF_NAMESPACE}" xmlns:exif="http://ns.adobe.com/exif/1.0/" xmlns:acme="urn:acme:unknown"><rdf:Description rdf:about=""><exif:Flash rdf:parseType="Resource"><rdf:value>1</rdf:value><exif:Fired>True</exif:Fired></exif:Flash><acme:Mystery>raw &amp; value</acme:Mystery></rdf:Description></rdf:RDF>`
+    );
+    const parsed = parseXmp(source);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const flash = getXmpProperty(
+      parsed.value,
+      'http://ns.adobe.com/exif/1.0/',
+      'Flash'
+    );
+    expect(flash?.value.kind).toBe('struct');
+    expect(
+      flash?.value.children?.map((child) => [
+        child.name.namespaceUri,
+        child.name.localName,
+        child.text,
+      ])
+    ).toEqual([
+      [RDF_NAMESPACE, 'value', '1'],
+      ['http://ns.adobe.com/exif/1.0/', 'Fired', 'True'],
+    ]);
+    const mystery = getXmpProperty(parsed.value, 'urn:acme:unknown', 'Mystery');
+    expect(mystery?.value.kind).toBe('simple');
+    expect(mystery?.value.name.qname).toBe('acme:Mystery');
+    expect(mystery?.value.raw).toEqual({
+      type: 'xmp.simple',
+      data: 'raw & value',
+      text: 'raw & value',
+    });
+  });
+
+  test('rejects builder input that is malformed or cannot round-trip', () => {
+    const base = {
+      prefix: 'tiff',
+      namespaceUri: 'http://ns.adobe.com/tiff/1.0/',
+      localName: 'Make',
+      kind: 'simple' as const,
+      text: 'Camera',
+    };
+    const invalidProperties = [
+      {...base, prefix: 'bad prefix'},
+      {...base, prefix: '1bad'},
+      {...base, localName: 'bad name'},
+      {...base, localName: '1Make'},
+      {...base, prefix: 'xml', namespaceUri: 'urn:not-xml'},
+      {...base, prefix: 'XML'},
+      {...base, prefix: 'xmlns', namespaceUri: 'urn:not-xmlns'},
+      {...base, prefix: 'rdf', namespaceUri: RDF_NAMESPACE, localName: 'Thing'},
+      {...base, prefix: 'alias', namespaceUri: RDF_NAMESPACE},
+      {...base, namespaceUri: ''},
+      {...base, namespaceUri: 'http://www.w3.org/XML/1998/namespace'},
+      {...base, namespaceUri: 'http://www.w3.org/2000/xmlns/'},
+      {...base, namespaceUri: 'urn:bad\u0000uri'},
+    ];
+    for (const property of invalidProperties) {
+      const builtProperty = buildXmpPacket([property]);
+      expect(builtProperty.ok).toBe(false);
+      if (!builtProperty.ok) {
+        expect(builtProperty.error.code).toBe('XMP_BUILD_INVALID');
+      }
+    }
   });
 
   test('replaces one leaf and keeps the other bytes, languages and properties', () => {
@@ -819,6 +896,93 @@ describe('XMP packets and range edits', () => {
     }
   });
 
+  test('blocks markup-only leaf edits and preserves self-closing spacing', () => {
+    const source = encoder.encode(
+      `<rdf:RDF xmlns:rdf="${RDF_NAMESPACE}" xmlns:tiff="http://ns.adobe.com/tiff/1.0/"><rdf:Description rdf:about=""><tiff:Software><!--keep this comment--></tiff:Software><tiff:Model><?keep processing?></tiff:Model><tiff:Artist>Old<!--keep--></tiff:Artist><tiff:ImageDescription  /></rdf:Description></rdf:RDF>`
+    );
+    const parsed = parseXmp(source);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const tiffNamespace = 'http://ns.adobe.com/tiff/1.0/';
+    const commentLeaf = getXmpProperty(
+      parsed.value,
+      tiffNamespace,
+      'Software'
+    )!;
+    expect(commentLeaf.value.text).toBe('');
+    const commentEdit = replaceXmpLeafText(
+      parsed.value,
+      commentLeaf.value,
+      'New'
+    );
+    expect(commentEdit.ok).toBe(false);
+    if (!commentEdit.ok) {
+      expect(commentEdit.error.code).toBe('XMP_EDIT_BLOCKED');
+    }
+    const instructionLeaf = getXmpProperty(
+      parsed.value,
+      tiffNamespace,
+      'Model'
+    )!;
+    const instructionEdit = replaceXmpLeafText(
+      parsed.value,
+      instructionLeaf.value,
+      'New'
+    );
+    expect(instructionEdit.ok).toBe(false);
+    if (!instructionEdit.ok) {
+      expect(instructionEdit.error.code).toBe('XMP_EDIT_BLOCKED');
+    }
+    const artistLeaf = getXmpProperty(parsed.value, tiffNamespace, 'Artist')!;
+    const artistEdit = replaceXmpLeafText(
+      parsed.value,
+      artistLeaf.value,
+      'New'
+    );
+    expect(artistEdit.ok).toBe(true);
+    if (artistEdit.ok) {
+      const editedText = decodeUtf8(artistEdit.value);
+      expect(
+        editedText.ok &&
+          editedText.value.includes('<tiff:Artist>New<!--keep--></tiff:Artist>')
+      ).toBe(true);
+    }
+    const spacedLeaf = getXmpProperty(
+      parsed.value,
+      tiffNamespace,
+      'ImageDescription'
+    )!;
+    const spacedEdit = replaceXmpLeafText(
+      parsed.value,
+      spacedLeaf.value,
+      'New <text>'
+    );
+    expect(spacedEdit.ok).toBe(true);
+    if (spacedEdit.ok) {
+      const before = decodeUtf8(source);
+      const after = decodeUtf8(spacedEdit.value);
+      expect(before.ok && after.ok).toBe(true);
+      if (before.ok && after.ok) {
+        expect(after.value).toBe(
+          before.value.replace(
+            '<tiff:ImageDescription  />',
+            '<tiff:ImageDescription  >New &lt;text&gt;</tiff:ImageDescription>'
+          )
+        );
+      }
+      const reparsed = parseXmp(spacedEdit.value);
+      expect(reparsed.ok).toBe(true);
+      if (reparsed.ok) {
+        expect(
+          getXmpProperty(reparsed.value, tiffNamespace, 'ImageDescription')
+            ?.value.text
+        ).toBe('New <text>');
+      }
+    }
+  });
+
   test('reassembles and splits extended XMP chunks with consistency checks', () => {
     const packet = encoder.encode('<?xpacket begin="x"?>extended packet data');
     const split = splitExtendedXmp(
@@ -835,10 +999,61 @@ describe('XMP packets and range edits', () => {
     expect(assembled.ok && decodeUtf8(assembled.value)).toEqual(
       decodeUtf8(packet)
     );
+    const emptySplit = splitExtendedXmp(
+      '0123456789abcdef0123456789abcdef',
+      new Uint8Array(0)
+    );
+    expect(emptySplit.ok).toBe(false);
+    if (!emptySplit.ok) {
+      expect(emptySplit.error.code).toBe('XMP_EXTENDED_INVALID');
+    }
+    expect(reassembleExtendedXmp([]).ok).toBe(false);
+    const firstChunk = split.value[0]!;
     const tampered = split.value.map((chunk, index) =>
       index === 0 ? {...chunk, offset: 1} : chunk
     );
     expect(reassembleExtendedXmp(tampered).ok).toBe(false);
     expect(reassembleExtendedXmp(split.value.slice(0, 1)).ok).toBe(false);
+    const wrongGuid = split.value.map((chunk, index) =>
+      index === 0 ? {...chunk, guid: 'fedcba9876543210fedcba9876543210'} : chunk
+    );
+    expect(reassembleExtendedXmp(wrongGuid).ok).toBe(false);
+    const wrongLength = split.value.map((chunk, index) =>
+      index === 0 ? {...chunk, totalLength: chunk.totalLength + 1} : chunk
+    );
+    expect(reassembleExtendedXmp(wrongLength).ok).toBe(false);
+    expect(reassembleExtendedXmp([...split.value, firstChunk]).ok).toBe(false);
+    expect(
+      reassembleExtendedXmp([
+        {
+          guid: firstChunk.guid,
+          totalLength: 3,
+          offset: 0,
+          data: new Uint8Array(0),
+        },
+        {
+          guid: firstChunk.guid,
+          totalLength: 3,
+          offset: 0,
+          data: new Uint8Array(0),
+        },
+        {
+          guid: firstChunk.guid,
+          totalLength: 3,
+          offset: 0,
+          data: encoder.encode('abc'),
+        },
+      ]).ok
+    ).toBe(false);
+    expect(
+      reassembleExtendedXmp([
+        {
+          guid: firstChunk.guid,
+          totalLength: 3,
+          offset: 0,
+          data: encoder.encode('abcd'),
+        },
+      ]).ok
+    ).toBe(false);
   });
 });

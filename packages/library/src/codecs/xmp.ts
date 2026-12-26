@@ -1,7 +1,11 @@
+import type {Diagnostic, Limits, RawValue, Result} from '../core/model.ts';
+import type {XmlAttribute, XmlDocument, XmlElement} from './xml.ts';
+
 import {DEFAULT_LIMITS} from '../core/limits.ts';
 import {errorResult, ok} from '../core/result.ts';
-import type {Diagnostic, Limits, RawValue, Result} from '../core/model.ts';
+import {containsInvalidXmlCharacter} from './xml-text.ts';
 import {
+  XMLNS_NAMESPACE,
   XML_NAMESPACE,
   escapeXmlAttribute,
   escapeXmlText,
@@ -9,7 +13,6 @@ import {
   replaceXmlStringRange,
   xmlTextContent,
 } from './xml.ts';
-import type {XmlAttribute, XmlDocument, XmlElement} from './xml.ts';
 
 export const RDF_NAMESPACE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 export const XMP_META_NAMESPACE = 'adobe:ns:meta/';
@@ -433,12 +436,20 @@ export function replaceXmpLeafText(
       element.start,
       element.startTagEnd
     );
-    const open = `${rawStart.slice(0, -2).trimEnd()}>`;
     return replaceXmlStringRange(
       document.xml,
       element.start,
       element.end,
-      `${open}${escapeXmlText(text)}</${element.qname}>`
+      `${rawStart.slice(0, -2)}>${escapeXmlText(text)}</${element.qname}>`
+    );
+  }
+  if (
+    element.textSegments.length === 0 &&
+    element.contentStart !== element.contentEnd
+  ) {
+    return errorResult(
+      'XMP_EDIT_BLOCKED',
+      'XMP leaf contains markup that a text replacement would discard.'
     );
   }
   return replaceXmlStringRange(
@@ -483,6 +494,24 @@ export function buildXmpPacket(
         `Invalid XMP local name "${property.localName}".`
       );
     }
+    if (/^xml/i.test(property.prefix)) {
+      return errorResult(
+        'XMP_BUILD_INVALID',
+        `XMP prefix "${property.prefix}" is reserved by XML Namespaces.`
+      );
+    }
+    if (
+      property.namespaceUri.length === 0 ||
+      property.namespaceUri === RDF_NAMESPACE ||
+      property.namespaceUri === XML_NAMESPACE ||
+      property.namespaceUri === XMLNS_NAMESPACE ||
+      containsInvalidXmlCharacter(property.namespaceUri)
+    ) {
+      return errorResult(
+        'XMP_BUILD_INVALID',
+        `Invalid or reserved XMP namespace URI "${property.namespaceUri}".`
+      );
+    }
     const existing = namespaces.get(property.prefix);
     if (existing !== undefined && existing !== property.namespaceUri) {
       return errorResult(
@@ -523,12 +552,13 @@ export function buildXmpPacket(
       .join('');
     return `<${name}><rdf:${container}>${list}</rdf:${container}></${name}>`;
   });
-  const nsAttr = declarations.length > 0 ? ` ${declarations}` : '';
+  const namespaceDeclarationsText =
+    declarations.length > 0 ? ` ${declarations}` : '';
   const xml = [
     '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>',
     '<x:xmpmeta xmlns:x="adobe:ns:meta/">',
     '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">',
-    `<rdf:Description rdf:about=""${nsAttr}>`,
+    `<rdf:Description rdf:about=""${namespaceDeclarationsText}>`,
     ...body,
     '</rdf:Description>',
     '</rdf:RDF>',
@@ -579,6 +609,7 @@ export function reassembleExtendedXmp(
     if (
       chunk.guid !== first.guid ||
       chunk.totalLength !== first.totalLength ||
+      chunk.data.length === 0 ||
       !Number.isSafeInteger(chunk.offset) ||
       chunk.offset < 0 ||
       chunk.offset !== cursor ||
@@ -586,7 +617,7 @@ export function reassembleExtendedXmp(
     ) {
       return errorResult(
         'XMP_EXTENDED_INVALID',
-        'Extended XMP chunks have inconsistent metadata, gaps, overlaps or order bounds.'
+        'Extended XMP chunks are empty or have inconsistent metadata, gaps, overlaps or order bounds.'
       );
     }
     output.set(chunk.data, chunk.offset);
@@ -617,6 +648,9 @@ export function splitExtendedXmp(
       'XMP_EXTENDED_INVALID',
       'Maximum chunk data length must be positive.'
     );
+  }
+  if (packet.length === 0) {
+    return errorResult('XMP_EXTENDED_INVALID', 'Extended XMP packet is empty.');
   }
   const chunks: Array<ExtendedXmpChunk> = [];
   for (let offset = 0; offset < packet.length; offset += maxChunkData) {
