@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vite-plus/test';
+
 import {
   buildZip,
   crc32,
@@ -16,6 +17,7 @@ import {
   parseRelationships,
   RELATIONSHIPS_NAMESPACE,
 } from '../../src/codecs/opc.ts';
+import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
 import {encodeUtf8} from '../../src/core/values.ts';
 
 const encoder = new TextEncoder();
@@ -43,6 +45,43 @@ function sampleZip() {
     throw new Error(archive.error.message);
   }
   return {bytes: built.value, archive: archive.value};
+}
+
+function parseOrThrow(bytes: Uint8Array) {
+  const parsed = parseZip(bytes);
+  if (!parsed.ok) {
+    throw new Error(parsed.error.message);
+  }
+  return parsed.value;
+}
+
+function replaceLocalOffsetWithZip64Extra(
+  bytes: Uint8Array,
+  payload: Uint8Array
+): Uint8Array {
+  const archive = parseOrThrow(bytes);
+  const entry = archive.entries[0]!;
+  const centralStart = entry.centralDirectoryOffset;
+  const centralHeaderEnd = centralStart + 46 + entry.rawName.byteLength;
+  const extra = new Uint8Array(4 + payload.byteLength);
+  const extraView = new DataView(extra.buffer);
+  extraView.setUint16(0, 0x00_01, true);
+  extraView.setUint16(2, payload.byteLength, true);
+  extra.set(payload, 4);
+  const output = new Uint8Array(bytes.byteLength + extra.byteLength);
+  output.set(bytes.subarray(0, centralHeaderEnd), 0);
+  output.set(extra, centralHeaderEnd);
+  const eocdStart = centralHeaderEnd + extra.byteLength;
+  output.set(bytes.subarray(archive.eocdOffset), eocdStart);
+  const centralHeader = new DataView(output.buffer, centralStart, 46);
+  centralHeader.setUint16(30, extra.byteLength, true);
+  centralHeader.setUint32(42, 0xff_ff_ff_ff, true);
+  new DataView(output.buffer).setUint32(
+    eocdStart + 12,
+    archive.centralDirectorySize + extra.byteLength,
+    true
+  );
+  return output;
 }
 
 describe('ZIP parsing, entry reads and byte-preserving rewrites', () => {
@@ -204,6 +243,302 @@ describe('ZIP parsing, entry reads and byte-preserving rewrites', () => {
         )
       ).toMatchObject({ok: false, error: {code: 'UNSUPPORTED_FEATURE'}});
     }
+  });
+  test('rejects duplicate ZIP entry names when building and parsing', () => {
+    expect(
+      buildZip([
+        {name: 'same.txt', data: encoder.encode('one'), method: 'stored'},
+        {name: 'same.txt', data: encoder.encode('two'), method: 'stored'},
+      ])
+    ).toMatchObject({ok: false, error: {code: 'ZIP_INVALID'}});
+
+    const built = buildZip([
+      {name: 'a.txt', data: encoder.encode('one'), method: 'stored'},
+      {name: 'b.txt', data: encoder.encode('two'), method: 'stored'},
+    ]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const archive = parseOrThrow(built.value);
+    const second = archive.entries.find((entry) => entry.name === 'b.txt')!;
+    const duplicate = built.value.slice();
+    duplicate.set(encoder.encode('a.txt'), second.localHeaderOffset + 30);
+    duplicate.set(encoder.encode('a.txt'), second.centralDirectoryOffset + 46);
+    expect(parseZip(duplicate)).toMatchObject({
+      ok: false,
+      error: {code: 'ZIP_INVALID'},
+    });
+  });
+
+  test('charges ZIP entry names to maxStringCodeUnits', () => {
+    const built = buildZip([
+      {name: 'aaaa.txt', data: new Uint8Array(), method: 'stored'},
+      {name: 'bbbb.txt', data: new Uint8Array(), method: 'stored'},
+    ]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    expect(
+      parseZip(built.value, {...DEFAULT_LIMITS, maxStringCodeUnits: 8})
+    ).toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+    expect(
+      parseZip(built.value, {...DEFAULT_LIMITS, maxStringCodeUnits: 16}).ok
+    ).toBe(true);
+  });
+
+  test('enforces ZIP input and entry-count limits', () => {
+    const built = buildZip([
+      {name: 'one.txt', data: encoder.encode('one'), method: 'stored'},
+      {name: 'two.txt', data: encoder.encode('two'), method: 'stored'},
+    ]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    expect(
+      parseZip(built.value, {
+        ...DEFAULT_LIMITS,
+        maxInputBytes: built.value.byteLength - 1,
+      })
+    ).toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+    expect(
+      parseZip(built.value, {...DEFAULT_LIMITS, maxContainerEntries: 2}).ok
+    ).toBe(true);
+    expect(
+      parseZip(built.value, {...DEFAULT_LIMITS, maxContainerEntries: 1})
+    ).toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+  });
+
+  test('charges decoded ZIP entry data to maxDecodedMetadataBytes', () => {
+    const content = new Uint8Array(1000).fill(7);
+    for (const method of ['stored', 'deflate'] as const) {
+      const built = buildZip([{name: 'data.bin', data: content, method}]);
+      expect(built.ok).toBe(true);
+      if (!built.ok) {
+        continue;
+      }
+      const archive = parseOrThrow(built.value);
+      const entry = archive.entries[0]!;
+      expect(
+        readZipEntry(archive, entry, {
+          ...DEFAULT_LIMITS,
+          maxDecodedMetadataBytes: 999,
+        })
+      ).toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+      expect(
+        readZipEntry(archive, entry, {
+          ...DEFAULT_LIMITS,
+          maxSingleDecodedValueBytes: 999,
+        })
+      ).toMatchObject({ok: false, error: {code: 'LIMIT_EXCEEDED'}});
+      const boundary = readZipEntry(archive, entry, {
+        ...DEFAULT_LIMITS,
+        maxDecodedMetadataBytes: 1000,
+      });
+      expect(boundary.ok).toBe(true);
+    }
+  });
+
+  test('rejects encrypted ZIP entries on read and rewrite', () => {
+    const built = buildZip([
+      {name: 'secret.txt', data: encoder.encode('one'), method: 'stored'},
+    ]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const parsed = parseOrThrow(built.value);
+    const entry = parsed.entries[0]!;
+    const encrypted = built.value.slice();
+    const view = new DataView(encrypted.buffer);
+    view.setUint16(entry.localHeaderOffset + 6, entry.flags | 0x00_01, true);
+    view.setUint16(
+      entry.centralDirectoryOffset + 8,
+      entry.flags | 0x00_01,
+      true
+    );
+    const archive = parseOrThrow(encrypted);
+    expect(archive.entries[0]!.encrypted).toBe(true);
+    expect(readZipEntry(archive, archive.entries[0]!)).toMatchObject({
+      ok: false,
+      error: {code: 'UNSUPPORTED_FEATURE'},
+    });
+    expect(
+      rewriteZipEntries(
+        archive,
+        new Map([['secret.txt', encoder.encode('two')]])
+      )
+    ).toMatchObject({ok: false, error: {code: 'UNSUPPORTED_FEATURE'}});
+  });
+
+  test('rejects unsupported ZIP compression on read and rewrite', () => {
+    const built = buildZip([
+      {name: 'data.bin', data: encoder.encode('one'), method: 'stored'},
+    ]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const parsed = parseOrThrow(built.value);
+    const entry = parsed.entries[0]!;
+    const unsupported = built.value.slice();
+    const view = new DataView(unsupported.buffer);
+    view.setUint16(entry.localHeaderOffset + 8, 12, true);
+    view.setUint16(entry.centralDirectoryOffset + 10, 12, true);
+    const archive = parseOrThrow(unsupported);
+    expect(archive.entries[0]!.method).toBe(12);
+    expect(readZipEntry(archive, archive.entries[0]!)).toMatchObject({
+      ok: false,
+      error: {code: 'UNSUPPORTED_FEATURE'},
+    });
+    expect(
+      rewriteZipEntries(archive, new Map([['data.bin', encoder.encode('two')]]))
+    ).toMatchObject({ok: false, error: {code: 'UNSUPPORTED_FEATURE'}});
+  });
+
+  test('rejects ZIP entry records that overlap another record', () => {
+    const {archive} = sampleZip();
+    const stored = archive.entries.find(
+      (entry) => entry.name === 'docProps/core.xml'
+    )!;
+    const overlapping = archive.bytes.slice();
+    const view = new DataView(overlapping.buffer);
+    const larger = stored.compressedSize + 1;
+    view.setUint32(stored.localHeaderOffset + 18, larger, true);
+    view.setUint32(stored.localHeaderOffset + 22, larger, true);
+    view.setUint32(stored.centralDirectoryOffset + 20, larger, true);
+    view.setUint32(stored.centralDirectoryOffset + 24, larger, true);
+    const rejected = parseZip(overlapping);
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) {
+      expect(rejected.error.code).toBe('ZIP_INVALID');
+      expect(rejected.error.message).toMatch(/overlap/i);
+    }
+  });
+
+  test('rejects a data descriptor that overlaps the central directory', () => {
+    const built = buildZip([
+      {name: 'one.txt', data: encoder.encode('one'), method: 'stored'},
+    ]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const source = parseOrThrow(built.value);
+    const entry = source.entries[0]!;
+    const dataEnd = entry.recordEnd;
+    const descriptorSize = 16;
+    const centralOffset = dataEnd + descriptorSize - 4;
+    const centralRecord = built.value.slice(
+      entry.centralDirectoryOffset,
+      entry.centralDirectoryOffset + source.centralDirectorySize
+    );
+    const eocdBytes = built.value.slice(source.eocdOffset);
+    const output = new Uint8Array(
+      centralOffset + centralRecord.byteLength + eocdBytes.byteLength
+    );
+    output.set(built.value.subarray(0, dataEnd), 0);
+    const view = new DataView(output.buffer);
+    view.setUint32(dataEnd, 0x08_07_4b_50, true);
+    view.setUint32(dataEnd + 4, entry.crc32, true);
+    view.setUint32(dataEnd + 8, entry.compressedSize, true);
+    view.setUint32(dataEnd + 12, 0x02_01_4b_50, true);
+    output.set(centralRecord, centralOffset);
+    view.setUint16(entry.localHeaderOffset + 6, entry.flags | 0x00_08, true);
+    view.setUint16(centralOffset + 8, entry.flags | 0x00_08, true);
+    view.setUint32(centralOffset + 24, 0x02_01_4b_50, true);
+    const eocdStart = centralOffset + centralRecord.byteLength;
+    output.set(eocdBytes, eocdStart);
+    view.setUint32(eocdStart + 16, centralOffset, true);
+    const rejected = parseZip(output);
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) {
+      expect(rejected.error.code).toBe('ZIP_INVALID');
+      expect(rejected.error.message).toMatch(/overlap/i);
+    }
+  });
+
+  test('parses a consistent ZIP64 extra field and rejects an inconsistent one', () => {
+    const built = buildZip([
+      {name: 'one.txt', data: encoder.encode('one'), method: 'stored'},
+    ]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const baseline = parseOrThrow(built.value).entries[0]!;
+    const validPayload = new Uint8Array(8);
+    new DataView(validPayload.buffer).setBigUint64(
+      0,
+      BigInt(baseline.localHeaderOffset),
+      true
+    );
+    const valid = parseZip(
+      replaceLocalOffsetWithZip64Extra(built.value, validPayload)
+    );
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.value.usesZip64).toBe(true);
+      expect(valid.value.entries[0]!.localHeaderOffset).toBe(
+        baseline.localHeaderOffset
+      );
+      const read = readZipEntry(valid.value, valid.value.entries[0]!);
+      expect(read.ok).toBe(true);
+      expect(rewriteZipEntries(valid.value, new Map()).ok).toBe(false);
+    }
+    const wrongPayload = new Uint8Array(8);
+    new DataView(wrongPayload.buffer).setBigUint64(
+      0,
+      BigInt(baseline.localHeaderOffset + 1),
+      true
+    );
+    expect(
+      parseZip(replaceLocalOffsetWithZip64Extra(built.value, wrongPayload))
+    ).toMatchObject({ok: false, error: {code: 'ZIP_INVALID'}});
+    expect(
+      parseZip(
+        replaceLocalOffsetWithZip64Extra(
+          built.value,
+          validPayload.subarray(0, 4)
+        )
+      )
+    ).toMatchObject({ok: false, error: {code: 'ZIP_INVALID'}});
+  });
+
+  test('rejects deflate output beyond the declared uncompressed size', () => {
+    const content = new Uint8Array(100).fill(7);
+    const built = buildZip([
+      {name: 'bomb.bin', data: content, method: 'deflate'},
+    ]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const parsed = parseOrThrow(built.value);
+    const entry = parsed.entries[0]!;
+    const truncated = built.value.slice();
+    const view = new DataView(truncated.buffer);
+    view.setUint32(entry.localHeaderOffset + 22, 10, true);
+    view.setUint32(entry.centralDirectoryOffset + 24, 10, true);
+    const archive = parseOrThrow(truncated);
+    expect(readZipEntry(archive, archive.entries[0]!)).toMatchObject({
+      ok: false,
+      error: {code: 'ZIP_INVALID'},
+    });
+  });
+
+  test('rejects a 65,535 entry build instead of writing ZIP64 sentinels', () => {
+    const entries = Array.from({length: 0xff_ff}, (_, index) => ({
+      name: `entry-${index}`,
+      data: new Uint8Array(),
+      method: 'stored' as const,
+    }));
+    expect(buildZip(entries)).toMatchObject({
+      ok: false,
+      error: {code: 'UNSUPPORTED_FEATURE'},
+    });
   });
 });
 
