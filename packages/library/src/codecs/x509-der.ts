@@ -199,12 +199,29 @@ function parseAlgorithm(node: DerNode): Result<string> {
   if (
     node.tagClass !== 'universal' ||
     node.tagNumber !== UNIVERSAL_SEQUENCE ||
+    !node.constructed ||
     node.children.length < 1
   ) {
     return errorResult('DER_INVALID', 'AlgorithmIdentifier is not a SEQUENCE.');
   }
   const oid = decodeDerOid(node.children[0]!);
   return oid.ok ? ok(derOidName(oid.value)) : oid;
+}
+
+function isBitString(node: DerNode): boolean {
+  if (
+    node.tagClass !== 'universal' ||
+    node.tagNumber !== 3 ||
+    node.constructed
+  ) {
+    return false;
+  }
+  const content = node.bytes.subarray(node.headerLength);
+  if (content.byteLength === 0) {
+    return false;
+  }
+  const unusedBits = content[0]!;
+  return unusedBits <= 7 && (content.byteLength > 1 || unusedBits === 0);
 }
 
 function parseSan(node: DerNode): Result<Array<string>> {
@@ -287,7 +304,8 @@ function parseExtensions(
   const sequence = explicit.children[0]!;
   if (
     sequence.tagNumber !== UNIVERSAL_SEQUENCE ||
-    sequence.tagClass !== 'universal'
+    sequence.tagClass !== 'universal' ||
+    !sequence.constructed
   ) {
     return errorResult(
       'DER_INVALID',
@@ -345,6 +363,9 @@ function integerHex(node: DerNode): Result<string> {
     return errorResult('DER_INVALID', 'DER node is not an INTEGER.');
   }
   const bytes = node.bytes.subarray(node.headerLength);
+  if (bytes.byteLength === 0) {
+    return errorResult('DER_INVALID', 'DER INTEGER has no content.');
+  }
   let start = 0;
   while (start < bytes.byteLength - 1 && bytes[start] === 0) {
     start += 1;
@@ -404,6 +425,13 @@ export function parseX509Certificate(
       message,
     });
   };
+  const outerSignatureAlgorithm = parseAlgorithm(certificate.children[1]!);
+  if (!outerSignatureAlgorithm.ok) {
+    addErrorDiagnostic(outerSignatureAlgorithm.error);
+  }
+  if (!isBitString(certificate.children[2]!)) {
+    addStructureDiagnostic('Certificate signatureValue is not a BIT STRING.');
+  }
   let cursor = 0;
   if (fields[0]?.tagClass === 'context' && fields[0]?.tagNumber === 0) {
     cursor += 1;
@@ -508,6 +536,16 @@ export function parseX509Certificate(
       publicKeyAlgorithm = algorithm.value;
     } else {
       addErrorDiagnostic(algorithm.error);
+    }
+    const subjectPublicKey = spkiNode.children[1];
+    if (!subjectPublicKey) {
+      addStructureDiagnostic(
+        'subjectPublicKeyInfo is missing subjectPublicKey.'
+      );
+    } else if (!isBitString(subjectPublicKey)) {
+      addStructureDiagnostic(
+        'subjectPublicKeyInfo subjectPublicKey is not a BIT STRING.'
+      );
     }
   }
   let subjectAltName: Array<string> | undefined;

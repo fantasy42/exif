@@ -553,6 +553,20 @@ describe('DER and X.509 certificate reader', () => {
     expect(parseDer(nonMinimalLength).ok).toBe(false);
     expect(parseDer(Uint8Array.of(0x1f, 0x80, 0x01, 0x00)).ok).toBe(false);
     expect(parseDer(Uint8Array.of(0x1f, 0x01, 0x00)).ok).toBe(false);
+    expect(parseDer(Uint8Array.of(0x10, 0x00)).ok).toBe(false);
+    expect(parseDer(Uint8Array.of(0x22, 0x03, 0x02, 0x01, 0x01)).ok).toBe(
+      false
+    );
+    for (const nonMinimalOidBytes of [
+      Uint8Array.of(0x06, 0x02, 0x80, 0x01),
+      Uint8Array.of(0x06, 0x03, 0x2a, 0x80, 0x01),
+    ]) {
+      const nonMinimalOid = parseDer(nonMinimalOidBytes);
+      expect(nonMinimalOid.ok).toBe(true);
+      if (nonMinimalOid.ok) {
+        expect(decodeDerOid(nonMinimalOid.value[0]!).ok).toBe(false);
+      }
+    }
     const inputLimited = parseDer(cert, {
       ...DEFAULT_LIMITS,
       maxInputBytes: cert.length - 1,
@@ -607,18 +621,7 @@ describe('DER and X.509 certificate reader', () => {
   });
 
   test('reports a malformed TBSCertificate and keeps its DER bytes', () => {
-    const bytes = Uint8Array.of(
-      0x30,
-      0x08,
-      0x30,
-      0x00,
-      0x02,
-      0x01,
-      0x01,
-      0x02,
-      0x01,
-      0x02
-    );
+    const bytes = certificateWithTbs([]);
     const parsed = parseX509Certificate(bytes);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) {
@@ -652,6 +655,71 @@ describe('DER and X.509 certificate reader', () => {
     expect(parsed.value.publicKeyAlgorithm).toBeUndefined();
     expect(parsed.value.diagnostics.length).toBeGreaterThan(0);
     expect(parsed.value.diagnostics[0]?.code).toBe('CERTIFICATE_INVALID');
+  });
+
+  test('reports a missing subjectPublicKey without dropping the algorithm', () => {
+    const parts = validTbsParts();
+    parts[5] = seq(algorithmId());
+    const bytes = certificateWithTbs(parts);
+    const parsed = parseX509Certificate(bytes);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    expect(parsed.value.publicKeyAlgorithm).toBe('rsaEncryption');
+    expect(parsed.value.der).toEqual(bytes);
+    expect(parsed.value.diagnostics.length).toBeGreaterThan(0);
+    expect(parsed.value.diagnostics[0]?.code).toBe('CERTIFICATE_INVALID');
+  });
+
+  test('reports an empty serial integer and malformed outer signature fields', () => {
+    const emptySerialParts = validTbsParts();
+    emptySerialParts[0] = integer();
+    const emptySerialBytes = certificateWithTbs(emptySerialParts);
+    const emptySerial = parseX509Certificate(emptySerialBytes);
+    expect(emptySerial.ok).toBe(true);
+    if (!emptySerial.ok) {
+      return;
+    }
+    expect(emptySerial.value.serialNumber).toBeUndefined();
+    expect(emptySerial.value.der).toEqual(emptySerialBytes);
+    expect(emptySerial.value.diagnostics.length).toBeGreaterThan(0);
+    expect(emptySerial.value.diagnostics[0]?.code).toBe('DER_INVALID');
+
+    const malformedOuterBytes = seq(
+      seq(...validTbsParts()),
+      integer(1),
+      integer(2)
+    );
+    const malformedOuter = parseX509Certificate(malformedOuterBytes);
+    expect(malformedOuter.ok).toBe(true);
+    if (!malformedOuter.ok) {
+      return;
+    }
+    expect(malformedOuter.value.der).toEqual(malformedOuterBytes);
+    expect(
+      malformedOuter.value.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'DER_INVALID'
+      )
+    ).toBe(true);
+    expect(
+      malformedOuter.value.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'CERTIFICATE_INVALID'
+      )
+    ).toBe(true);
+  });
+
+  test('rejects a primitive SEQUENCE in the extensions wrapper', () => {
+    const extension = seq(oid('2.5.29.17'), der(0x04, seq()));
+    const bytes = certificateWithTbs([
+      ...validTbsParts(),
+      der(0xa3, der(0x10, extension)),
+    ]);
+    const parsed = parseX509Certificate(bytes);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) {
+      expect(parsed.error.code).toBe('DER_INVALID');
+    }
   });
 
   test('preserves omitted validity seconds and rejects impossible times', () => {
@@ -712,6 +780,37 @@ describe('DER and X.509 certificate reader', () => {
         (diagnostic) => diagnostic.code === 'DER_TIME_INVALID'
       )
     ).toBe(true);
+
+    const fractional = parseX509Certificate(
+      validityCertificate(
+        generalizedTime('20240101000000.125Z'),
+        generalizedTime('20250101000000Z')
+      )
+    );
+    expect(fractional.ok).toBe(true);
+    if (fractional.ok) {
+      expect(fractional.value.notBefore).toMatchObject({
+        fractionalSecond: '125',
+        precision: 'subsecond',
+        zone: 'stated',
+        utcOffsetMinutes: 0,
+      });
+    }
+
+    const floating = parseX509Certificate(
+      validityCertificate(
+        generalizedTime('20240101000000'),
+        generalizedTime('20250101000000')
+      )
+    );
+    expect(floating.ok).toBe(true);
+    if (floating.ok) {
+      expect(floating.value.notBefore).toMatchObject({
+        precision: 'second',
+        zone: 'floating',
+        utcOffsetMinutes: null,
+      });
+    }
   });
 
   test('reports malformed extension bytes and retains unknown extensions', () => {

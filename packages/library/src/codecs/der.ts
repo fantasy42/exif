@@ -31,6 +31,17 @@ const TAG_CLASSES: ReadonlyArray<DerTagClass> = [
   'private',
 ];
 
+// X.690 universal types whose DER encoding is always constructed.
+function isConstructedUniversalType(tagNumber: number): boolean {
+  return (
+    tagNumber === 8 ||
+    tagNumber === 11 ||
+    tagNumber === 16 ||
+    tagNumber === 17 ||
+    tagNumber === 29
+  );
+}
+
 export const UNIVERSAL_SEQUENCE = 16;
 export const UNIVERSAL_SET = 17;
 export const UNIVERSAL_INTEGER = 2;
@@ -164,6 +175,16 @@ function parseDerElement(
   if (!identifier.ok) {
     return identifier;
   }
+  if (
+    identifier.value.tagClass === 'universal' &&
+    identifier.value.constructed !==
+      isConstructedUniversalType(identifier.value.tagNumber)
+  ) {
+    return errorResult(
+      'DER_INVALID',
+      'DER universal type has a mismatched constructed bit.'
+    );
+  }
   const length = readLength(bytes, identifier.value.next, end);
   if (!length.ok) {
     return length;
@@ -251,6 +272,12 @@ export function decodeDerOid(node: DerNode): Result<string> {
   let current = 0;
   let inArc = false;
   for (const byte of bytes) {
+    if (!inArc && byte === 0x80) {
+      return errorResult(
+        'DER_INVALID',
+        'OBJECT IDENTIFIER subidentifier is not minimally encoded.'
+      );
+    }
     current = current * 128 + (byte & 0x7f);
     if (!Number.isSafeInteger(current)) {
       return errorResult(
