@@ -51,16 +51,26 @@ export function verifyFixtureLedger(
       'variant',
       'producer',
     ] as const) {
-      if (record[field].trim().length === 0) {
-        errors.push(`Fixture ${record.id} has an empty ${field}.`);
+      const value: unknown = record[field];
+      if (typeof value !== 'string' || value.trim().length === 0) {
+        errors.push(`Fixture ${record.id} has a missing or empty ${field}.`);
       }
     }
-    if (!/^[0-9a-f]{64}$/.test(record.sha256)) {
+    if (typeof record.synthetic !== 'boolean') {
+      errors.push(`Fixture ${record.id} has a non-boolean synthetic flag.`);
+    }
+    if (
+      typeof record.sha256 !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(record.sha256)
+    ) {
       errors.push(`Fixture ${record.id} has a non-lowercase SHA-256.`);
     }
     if (
+      !Array.isArray(record.exercises) ||
       record.exercises.length === 0 ||
-      record.exercises.some((item) => item.trim().length === 0)
+      record.exercises.some(
+        (item) => typeof item !== 'string' || item.trim().length === 0
+      )
     ) {
       errors.push(`Fixture ${record.id} has no non-empty exercise notes.`);
     }
