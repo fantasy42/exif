@@ -46,11 +46,11 @@
     "test": "vp test"
   },
   "dependencies": {
-    "cborg": "7.0.1",
     "fflate": "0.8.4"
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "cborg": "7.0.1",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   }
