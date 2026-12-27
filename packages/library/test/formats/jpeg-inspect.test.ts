@@ -1,4 +1,5 @@
 import type {Inspection, Result} from '../../src/core/model.ts';
+import type {FixtureLedger} from '../support/fixture-ledger.ts';
 
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -18,8 +19,7 @@ import {
   readFixtureFiles,
   verifyFixtureLedger,
 } from '../support/fixture-ledger.ts';
-import type {FixtureLedger} from '../support/fixture-ledger.ts';
-import {serializeInspectionSnapshot} from '../support/inspection-snapshot.ts';
+import {canonicalInspectionSnapshot} from '../support/inspection-snapshot.ts';
 
 const FIXTURE_DIRECTORY = join(import.meta.dirname, '..', 'fixtures');
 const SNAPSHOT_DIRECTORY = join(FIXTURE_DIRECTORY, 'snapshots');
@@ -148,6 +148,19 @@ function fieldView(inspection: Inspection, field: string) {
   );
 }
 
+function derivedMeasure(value: number) {
+  return {kind: 'measure', unit: 's', derived: true, value};
+}
+
+function storedMeasure(value: number) {
+  return {
+    kind: 'measure',
+    unit: 's',
+    exact: {numerator: 1, denominator: 80},
+    value,
+  };
+}
+
 describe('JPEG inspection', () => {
   test('every fixture record verifies before snapshots run', () => {
     expect(verifyFixtureLedger(LEDGER, FIXTURE_GENERATORS, FILES)).toEqual([]);
@@ -186,14 +199,27 @@ describe('JPEG inspection', () => {
       if (!inspected.ok) {
         return;
       }
-      const actual = JSON.parse(serializeInspectionSnapshot(inspected.value));
-      const expected = readFileSync(
-        join(SNAPSHOT_DIRECTORY, `${id}.json`),
-        'utf8'
+      const actual = canonicalInspectionSnapshot(inspected.value);
+      const expected = canonicalInspectionSnapshot(
+        JSON.parse(readFileSync(join(SNAPSHOT_DIRECTORY, `${id}.json`), 'utf8'))
       );
-      expect(actual).toEqual(JSON.parse(expected));
+      expect(actual).toEqual(expected);
     });
   }
+
+  test('tolerates runtime float variation only in derived snapshot measures', () => {
+    expect(
+      canonicalInspectionSnapshot(derivedMeasure(0.012048522073499537))
+    ).toEqual(
+      canonicalInspectionSnapshot(derivedMeasure(0.012048522073499539))
+    );
+    expect(
+      canonicalInspectionSnapshot(derivedMeasure(0.012048522073499537))
+    ).not.toEqual(canonicalInspectionSnapshot(derivedMeasure(0.0120485221)));
+    expect(canonicalInspectionSnapshot(storedMeasure(0.0125))).not.toEqual(
+      canonicalInspectionSnapshot(storedMeasure(0.0125001))
+    );
+  });
 
   test('reports fatal errors only for a broken mandatory JPEG structure', () => {
     const truncated = inspectFixture('jpeg-malformed-truncated-exif');
