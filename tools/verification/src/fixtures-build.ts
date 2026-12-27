@@ -319,6 +319,84 @@ async function signJpeg(
   return new Uint8Array(output.buffer);
 }
 
+async function signWithBuilder(
+  builder: Builder,
+  input: Uint8Array,
+  certificate: Buffer,
+  privateKey: Buffer
+): Promise<Uint8Array> {
+  const signer = LocalSigner.newSigner(certificate, privateKey, 'es256');
+  const output = {buffer: null as Buffer | null};
+  builder.sign(
+    signer,
+    {buffer: Buffer.from(input), mimeType: 'image/jpeg'},
+    output
+  );
+  if (!output.buffer) {
+    throw new Error('C2PA signing returned no bytes.');
+  }
+  return new Uint8Array(output.buffer);
+}
+
+function readTestCertificate(): {certificate: Buffer; privateKey: Buffer} {
+  return {
+    certificate: readFileSync(
+      join(CERTIFICATE_DIRECTORY, 'test-signer-cert.pem')
+    ),
+    privateKey: readFileSync(
+      join(CERTIFICATE_DIRECTORY, 'test-signer-key.pk8.pem')
+    ),
+  };
+}
+
+export async function buildC2paEditChain(
+  signedAiBytes: Uint8Array,
+  plainBytes: Uint8Array
+): Promise<Uint8Array> {
+  const builder = await Builder.newAsync();
+  builder.setIntent('edit');
+  builder.addAssertion('c2pa.actions', {
+    actions: [
+      {
+        action: 'c2pa.edited',
+        softwareAgent: 'Library verification fixture builder',
+      },
+    ],
+  });
+  builder.addAssertion('org.example.capture-device', {
+    make: 'Example Phone Co.',
+    model: 'EP-1',
+    deviceId: 'DEVICE-0001',
+    phoneModel: 'EP-1',
+  });
+  builder.addAssertion('c2pa.training-mining', {
+    entries: {
+      'c2pa.ai_training': {use: 'notAllowed'},
+      'c2pa.ai_inference': {use: 'allowed'},
+    },
+  });
+  await builder.addIngredient(
+    JSON.stringify({
+      title: 'component-source.jpg',
+      format: 'image/jpeg',
+      instance_id: 'component-source-1',
+      relationship: 'componentOf',
+    }),
+    {buffer: Buffer.from(plainBytes), mimeType: 'image/jpeg'}
+  );
+  const {certificate, privateKey} = readTestCertificate();
+  return signWithBuilder(builder, signedAiBytes, certificate, privateKey);
+}
+
+export async function buildC2paUpdateChain(
+  editChainBytes: Uint8Array
+): Promise<Uint8Array> {
+  const builder = await Builder.newAsync();
+  builder.setIntent('update');
+  const {certificate, privateKey} = readTestCertificate();
+  return signWithBuilder(builder, editChainBytes, certificate, privateKey);
+}
+
 export interface BuiltFixture {
   id: string;
   path: string;
@@ -412,6 +490,17 @@ export async function buildFixtures(): Promise<Array<BuiltFixture>> {
       certificate,
       privateKey
     )
+  );
+
+  const editChainPath = out('jpeg-c2pa-edit-chain.jpg');
+  const editChainBytes = await buildC2paEditChain(
+    readFileSync(aiPath),
+    readFileSync(out('jpeg-baseline-plain.jpg'))
+  );
+  writeFileSync(editChainPath, editChainBytes);
+  writeFileSync(
+    out('jpeg-c2pa-update-chain.jpg'),
+    await buildC2paUpdateChain(editChainBytes)
   );
 
   const richBytes = readFileSync(richPath);

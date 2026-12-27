@@ -1011,13 +1011,31 @@ describe('JPEG inspection', () => {
     }
   });
 
-  test('recognises the C2PA JUMBF store without decoding proofs', () => {
+  test('populates a read-only C2PA proof from the JUMBF store', () => {
     const inspected = inspectFixture('jpeg-c2pa-ai-claim');
     expect(inspected.ok).toBe(true);
     if (!inspected.ok) {
       return;
     }
-    expect(inspected.value.proofs).toEqual([]);
+    expect(inspected.value.proofs).toHaveLength(1);
+    const proof = inspected.value.proofs[0]!;
+    expect(proof.kind).toBe('c2pa-store');
+    expect(proof.format).toBe('c2pa');
+    expect(proof.verification).toBe('not-performed');
+    expect(proof.signer).toContain('Verification Test Signer');
+    expect(proof.certificates).toHaveLength(1);
+    expect(proof.certificates[0]?.der.byteLength).toBe(491);
+    expect(proof.claims).toHaveLength(1);
+    expect(proof.claims[0]?.decoded).toMatchObject({active: true});
+    expect(
+      proof.resources.some(
+        (resource) =>
+          resource.kind === 'preview' &&
+          resource.mediaType === 'image/jpeg' &&
+          resource.preview?.byteLength === resource.byteLength
+      )
+    ).toBe(true);
+    expect('valid' in proof).toBe(false);
     const c2paEntries = inspected.value.entries.filter(
       (entry) => entry.family === 'c2pa'
     );

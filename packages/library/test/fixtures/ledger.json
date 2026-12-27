@@ -149,6 +149,44 @@
       ]
     },
     {
+      "id": "jpeg-c2pa-edit-chain",
+      "path": "files/jpeg-c2pa-edit-chain.jpg",
+      "source": "tools/verification/src/fixtures-build.ts; jpeg-c2pa-ai-claim.jpg edited and signed by @contentauth/c2pa-node 0.12.5 (c2pa-rs 0.92.9) with the synthetic test certificate in tools/verification/fixtures/c2pa, adding a parentOf ingredient from the signed AI claim and a componentOf ingredient from jpeg-baseline-plain.jpg",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content; signing key is synthetic and test-only",
+      "sha256": "7b334606246ba3471187970fec732b2567a13ec6637322758e17af4c9ad747db",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-c2pa-multi-manifest",
+      "producer": "Pillow 13.0.0 + ExifTool 13.69 + @contentauth/c2pa-node 0.12.5",
+      "synthetic": true,
+      "exercises": [
+        "two C2PA manifests in one APP11 JUMBF store; the last (edit) manifest is active",
+        "parentOf ingredient with activeManifest and claimSignature references to the prior manifest",
+        "componentOf ingredient without a manifest plus ingredient thumbnails and claim thumbnail",
+        "c2pa.actions.v2 history with c2pa.created digitalSourceType trainedAlgorithmicMedia in the prior manifest and c2pa.opened/c2pa.edited in the active manifest",
+        "standard c2pa.training-mining entries and an unknown org.example.capture-device assertion with device and phone-model identifiers",
+        "c2pa.hash.data hard-binding assertions and embedded preview resources"
+      ]
+    },
+    {
+      "id": "jpeg-c2pa-update-chain",
+      "path": "files/jpeg-c2pa-update-chain.jpg",
+      "source": "tools/verification/src/fixtures-build.ts; jpeg-c2pa-edit-chain.jpg updated and signed by @contentauth/c2pa-node 0.12.5 (c2pa-rs 0.92.9) with the synthetic test certificate in tools/verification/fixtures/c2pa",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content; signing key is synthetic and test-only",
+      "sha256": "56f60e9dc47d97a685238c5ed2aea75f0b400a5f4404d5ebfd763b0badee2f41",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-c2pa-update-manifest",
+      "producer": "Pillow 13.0.0 + ExifTool 13.69 + @contentauth/c2pa-node 0.12.5",
+      "synthetic": true,
+      "exercises": [
+        "three C2PA manifests in one APP11 JUMBF store; the last (update, c2um) manifest is active",
+        "update manifest parentOf ingredient with activeManifest and claimSignature references to the prior edit manifest",
+        "standard and update manifests with embedded claim and ingredient previews",
+        "prior manifest preserves AI source-type, device-identifier and training-mining assertions"
+      ]
+    },
+    {
       "id": "jpeg-malformed-truncated-exif",
       "path": "files/jpeg-malformed-truncated-exif.jpg",
       "source": "tools/verification/src/fixtures-build.ts trims jpeg-baseline-exif-rich.jpg inside its EXIF APP1 payload at byte 40",

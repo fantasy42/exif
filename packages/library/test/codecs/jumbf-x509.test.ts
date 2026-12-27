@@ -427,6 +427,19 @@ describe('CBOR, JUMBF and COSE', () => {
       expect(sign1.value.unprotectedHeader.keyId).toEqual(Uint8Array.of(9));
       expect('verified' in sign1.value).toBe(false);
     }
+    const taggedSign1 = parseCoseSign1(
+      concat([Uint8Array.of(0xd2), sign1Bytes])
+    );
+    expect(taggedSign1.ok).toBe(true);
+    if (taggedSign1.ok) {
+      expect(taggedSign1.value.protectedHeader.algorithm).toBe(-7);
+      expect(taggedSign1.value.signature).toEqual(signature);
+    }
+    const wrongTag = parseCoseSign1(concat([Uint8Array.of(0xd3), sign1Bytes]));
+    expect(wrongTag.ok).toBe(false);
+    if (!wrongTag.ok) {
+      expect(wrongTag.error.code).toBe('COSE_INVALID');
+    }
     const signatureProtectedHeader = cborEncode(
       new Map<number, unknown>([
         [1, -7],

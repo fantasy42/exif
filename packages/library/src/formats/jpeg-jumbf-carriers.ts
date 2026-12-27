@@ -1,5 +1,6 @@
-﻿import type {Diagnostic, Limits} from '../core/model.ts';
 import type {JpegFile} from '../codecs/jpeg-types.ts';
+import type {Diagnostic, Limits} from '../core/model.ts';
+import type {JumbfBox} from '../codecs/jumbf.ts';
 
 import {
   findJumbfDescription,
@@ -14,6 +15,7 @@ export interface JpegJumbfStore {
   boxBytes: Uint8Array;
   boxType: string;
   c2pa: boolean;
+  boxes?: Array<JumbfBox>;
   uuid?: string;
   label?: string;
   error?: Diagnostic;
@@ -190,11 +192,17 @@ export function collectJpegJumbfStores(
     const top = parsed.value[0];
     const description = top ? findJumbfDescription(top) : undefined;
     const uuidName = description ? jumbfUuidName(description.uuid) : undefined;
+    const c2pa =
+      parsed.value.length === 1 &&
+      top?.type === 'jumb' &&
+      uuidName === 'c2pa' &&
+      description?.label === 'c2pa';
     stores.push({
       markerIndexes,
       boxBytes,
       boxType: first.boxType,
-      c2pa: uuidName === 'c2pa',
+      c2pa,
+      boxes: parsed.value,
       ...(description?.uuid === undefined ? null : {uuid: description.uuid}),
       ...(description?.label === undefined ? null : {label: description.label}),
     });

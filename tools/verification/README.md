@@ -38,7 +38,9 @@ Run from the repository root after `pnpm install`:
 - `pnpm --dir tools/verification run fixtures` — verify every ledger record and
   list its source, provenance and expected-fact count.
 - `pnpm --dir tools/verification run test` — run harness tests, including the
-  ExifTool comparison of JPEG inspection fields in `test/inspection.test.ts`.
+  ExifTool comparison of JPEG inspection fields in `test/inspection.test.ts` and
+  the C2PA SDK agreement check in `test/c2pa.test.ts` over the single-manifest,
+  edit-chain and update-chain fixtures.
 - `pnpm --dir tools/verification run fixtures:build` — regenerate the JPEG
   corpus with the pinned producers. Create the Python environment first under
   the gitignored `.temp/verification-venv` from

@@ -1,3 +1,4 @@
+import type {C2paReadState} from '../codecs/c2pa.ts';
 import type {JpegFile} from '../codecs/jpeg-types.ts';
 import type {
   Bytes,
@@ -17,6 +18,7 @@ import type {
 import type {JpegJumbfStore} from './jpeg-jumbf-carriers.ts';
 
 import {PHOTOSHOP_APP13_HEADER} from '../codecs/iptc-photoshop.ts';
+import {createC2paReadState, readC2paStore} from '../codecs/c2pa.ts';
 import {
   JPEG_MARKER_APP0,
   JPEG_MARKER_APP1,
@@ -169,7 +171,8 @@ function processParsedJpeg(
   depth: number,
   scopePrefix: string,
   draft: ImageInspectionDraft,
-  limits: Limits
+  limits: Limits,
+  c2paState: C2paReadState
 ): void {
   const sofScope = `${scopePrefix}jpeg:sof:1`;
   const bits = Array.from(
@@ -245,7 +248,8 @@ function processParsedJpeg(
           scopePrefix: `${resource.id}/`,
         },
         draft,
-        limits
+        limits,
+        c2paState
       );
       if (!nested.ok) {
         if (nested.error.code === 'LIMIT_EXCEEDED') {
@@ -283,7 +287,8 @@ function processParsedJpeg(
           scopePrefix: `${resource.id}/`,
         },
         draft,
-        limits
+        limits,
+        c2paState
       );
       if (!nested.ok) {
         if (nested.error.code === 'LIMIT_EXCEEDED') {
@@ -366,25 +371,70 @@ function processParsedJpeg(
               ),
             ],
           });
-        } else if (store.c2pa) {
-          draft.addEntry({
+        } else if (store.c2pa && store.boxes) {
+          const parsedProof = readC2paStore({
+            boxes: store.boxes,
+            bytes: store.boxBytes,
             subject: subjectId,
             scope,
-            family: 'c2pa',
-            key: 'c2pa:store',
-            raw: {
-              type: 'c2pa.jumbf-store',
-              data: {
-                boxType: store.boxType,
-                ...(store.uuid === undefined ? null : {uuid: store.uuid}),
-                ...(store.label === undefined ? null : {label: store.label}),
-              },
-              bytes: store.boxBytes.slice(),
-            },
-            role: 'provenance',
-            editable: false,
-            deletable: true,
+            limits,
+            state: c2paState,
           });
+          if (!parsedProof.ok) {
+            if (parsedProof.error.code === 'LIMIT_EXCEEDED') {
+              throw new InspectionLimitSignal(parsedProof.error);
+            }
+            draft.addEntry({
+              subject: subjectId,
+              scope,
+              family: 'c2pa',
+              key: 'c2pa:store',
+              raw: {
+                type: 'c2pa.jumbf-store',
+                data: {
+                  boxType: store.boxType,
+                  ...(store.uuid === undefined ? null : {uuid: store.uuid}),
+                  ...(store.label === undefined ? null : {label: store.label}),
+                },
+                bytes: store.boxBytes.slice(),
+              },
+              role: 'provenance',
+              editable: false,
+              deletable: true,
+              value: null,
+              valueState: 'invalid',
+              diagnostics: [
+                warningWithScope(
+                  parsedProof.error.code,
+                  parsedProof.error.message,
+                  subjectId,
+                  scope
+                ),
+              ],
+            });
+          } else {
+            const proof = parsedProof.value;
+            draft.addEntry({
+              subject: subjectId,
+              scope,
+              family: 'c2pa',
+              key: 'c2pa:store',
+              raw: {
+                type: 'c2pa.jumbf-store',
+                data: {
+                  boxType: store.boxType,
+                  ...(store.uuid === undefined ? null : {uuid: store.uuid}),
+                  ...(store.label === undefined ? null : {label: store.label}),
+                },
+                bytes: store.boxBytes.slice(),
+              },
+              role: 'provenance',
+              editable: false,
+              deletable: true,
+              diagnostics: proof.diagnostics,
+            });
+            draft.addProof(proof);
+          }
         } else {
           draft.addEntry({
             subject: subjectId,
@@ -694,7 +744,8 @@ function inspectJpegInto(
   input: Uint8Array,
   request: InspectRequest,
   draft: ImageInspectionDraft,
-  limits: Limits
+  limits: Limits,
+  c2paState: C2paReadState
 ): Result<FormatInfo> {
   if (request.depth > limits.maxTreeDepth) {
     return errorResult(
@@ -720,7 +771,8 @@ function inspectJpegInto(
     request.depth,
     request.scopePrefix,
     draft,
-    limits
+    limits,
+    c2paState
   );
   return ok(format);
 }
@@ -741,6 +793,7 @@ export function inspectJpeg(
     );
   }
   const draft = new ImageInspectionDraft(limits);
+  const c2paState = createC2paReadState(limits);
   try {
     const inspected = inspectJpegInto(
       input,
@@ -752,7 +805,8 @@ export function inspectJpeg(
         scopePrefix: '',
       },
       draft,
-      limits
+      limits,
+      c2paState
     );
     if (!inspected.ok) {
       return inspected;

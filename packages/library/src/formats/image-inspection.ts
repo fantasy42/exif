@@ -9,6 +9,7 @@ import type {
   Inspection,
   Limits,
   Occurrence,
+  ProofInfo,
   RawValue,
   ResourceInfo,
   SubjectView,
@@ -138,6 +139,7 @@ function computeDisagreement(occurrences: Array<Occurrence>): boolean {
 export class ImageInspectionDraft {
   readonly entries: Array<Entry> = [];
   readonly resources: Array<ResourceInfo> = [];
+  readonly proofs: Array<ProofInfo> = [];
   readonly diagnostics: Array<Diagnostic> = [];
   readonly subjects: Array<SubjectDraft> = [];
   private readonly limits: Limits;
@@ -147,6 +149,7 @@ export class ImageInspectionDraft {
   private readonly entriesById = new Map<string, Entry>();
   private readonly occurrenceIds = new Set<string>();
   private readonly resourceIds = new Set<string>();
+  private readonly proofIds = new Set<string>();
 
   constructor(limits: Limits) {
     this.limits = limits;
@@ -282,6 +285,19 @@ export class ImageInspectionDraft {
     return resource;
   }
 
+  addProof(proof: ProofInfo): ProofInfo {
+    const consumed = consumeCollectionItem(this.budget);
+    if (!consumed.ok) {
+      throw new InspectionLimitSignal(consumed.error);
+    }
+    if (this.proofIds.has(proof.id)) {
+      throw new TypeError(`Duplicate proof id ${proof.id}.`);
+    }
+    this.proofIds.add(proof.id);
+    this.proofs.push(proof);
+    return proof;
+  }
+
   addDiagnostic(diagnostic: Diagnostic): void {
     this.diagnostics.push(diagnostic);
   }
@@ -322,7 +338,7 @@ export class ImageInspectionDraft {
       subjects,
       resources: this.resources,
       entries: this.entries,
-      proofs: [],
+      proofs: this.proofs,
       diagnostics: [...this.diagnostics, ...entryDiagnostics],
       capabilities: root.capabilities,
     };

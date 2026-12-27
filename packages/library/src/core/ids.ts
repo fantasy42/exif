@@ -52,3 +52,16 @@ export function makeEntryId(
   );
   return `entry_${digest}`;
 }
+
+export function makeProofId(subject: string, scope: string): string {
+  const digest = sha256Hex(
+    encodeUtf8(
+      canonicalJson({
+        libraryVersion: LIBRARY_VERSION,
+        subject,
+        scope,
+      })
+    )
+  );
+  return `proof_${digest}`;
+}

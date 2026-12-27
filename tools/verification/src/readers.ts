@@ -74,6 +74,15 @@ export interface C2paRead {
   error?: string;
 }
 
+export interface C2paFullRead {
+  tool: '@contentauth/c2pa-node';
+  version: string;
+  command: string;
+  store: JsonValue;
+  activeLabel?: string;
+  manifestLabels: Array<string>;
+}
+
 export interface OpenSslCertificateRead {
   tool: 'openssl';
   version: string;
@@ -366,6 +375,58 @@ export async function readWithC2pa(filePath: string): Promise<C2paRead> {
       error: errorMessage(error),
     };
   }
+}
+
+export async function readWithC2paFull(
+  filePath: string
+): Promise<C2paFullRead> {
+  const version = c2paNodeVersion();
+  const command = `Reader.fromAsset({path: ${filePath}, mimeType: 'image/jpeg'})`;
+  const reader = await Reader.fromAsset({
+    path: filePath,
+    mimeType: 'image/jpeg',
+  });
+  if (reader === null) {
+    return {
+      tool: '@contentauth/c2pa-node',
+      version,
+      command,
+      store: {manifests: {}},
+      manifestLabels: [],
+    };
+  }
+  const store = parseJson(JSON.stringify(reader.json()));
+  const manifests =
+    isJsonObject(store) && isJsonObject(store.manifests) ? store.manifests : {};
+  const activeLabel = reader.activeLabel();
+  return {
+    tool: '@contentauth/c2pa-node',
+    version,
+    command,
+    store,
+    ...(activeLabel === undefined ? null : {activeLabel}),
+    manifestLabels: Object.keys(manifests),
+  };
+}
+
+export async function readWithC2paResource(
+  filePath: string,
+  identifier: string
+): Promise<Uint8Array> {
+  const reader = await Reader.fromAsset({
+    path: filePath,
+    mimeType: 'image/jpeg',
+  });
+  if (reader === null) {
+    throw new Error(`No C2PA manifest store in ${filePath}.`);
+  }
+  const output = {buffer: null as Buffer | null};
+  const resource = await reader.resourceToAsset(identifier, output);
+  const buffer = resource.buffer ?? output.buffer;
+  if (!buffer) {
+    throw new Error(`C2PA resource ${identifier} returned no bytes.`);
+  }
+  return new Uint8Array(buffer);
 }
 
 export function findOpenSsl(): string {

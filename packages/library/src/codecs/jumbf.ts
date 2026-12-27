@@ -1,7 +1,7 @@
 import type {LimitBudget} from '../core/limits.ts';
 import type {Limits, Result} from '../core/model.ts';
 export type {DecodedCbor, DecodedCborSimple, DecodedCborTag} from './cbor.ts';
-import type {DecodedCbor} from './cbor.ts';
+import type {DecodedCbor, DecodedCborTag} from './cbor.ts';
 
 import {isUint8Array} from '../core/bytes.ts';
 import {DEFAULT_LIMITS, createBudget} from '../core/limits.ts';
@@ -35,9 +35,23 @@ export interface JumbfBox {
 const C2PA_UUIDS = new Map<string, string>([
   ['63327061-0011-0010-8000-00aa00389b71', 'c2pa'],
   ['63326d61-0011-0010-8000-00aa00389b71', 'c2ma'],
+  ['6332756d-0011-0010-8000-00aa00389b71', 'c2um'],
+  ['6332636d-0011-0010-8000-00aa00389b71', 'c2cm'],
+  ['63326d64-0011-0010-8000-00aa00389b71', 'c2md'],
   ['6332636c-0011-0010-8000-00aa00389b71', 'c2cl'],
+  ['63326373-0011-0010-8000-00aa00389b71', 'c2cs'],
   ['63326173-0011-0010-8000-00aa00389b71', 'c2as'],
 ]);
+
+function isCborTag(value: DecodedCbor): value is DecodedCborTag {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    'kind' in value &&
+    value.kind === 'tag'
+  );
+}
 
 function uuidFromBytes(bytes: Uint8Array): string {
   const hex = Array.from(bytes, (byte) =>
@@ -441,35 +455,37 @@ function asBytes(value: DecodedCbor, field: string): Result<Uint8Array> {
 
 export function parseCoseSign1(
   bytes: Uint8Array,
-  limits: Limits = DEFAULT_LIMITS
+  limits: Limits = DEFAULT_LIMITS,
+  suppliedBudget?: LimitBudget
 ): Result<CoseSign1> {
-  const budget = createBudget(limits);
+  const budget = suppliedBudget ?? createBudget(limits);
   const decoded = decodeCborWithBudget(bytes, limits, budget);
   if (!decoded.ok) {
     return decoded.error.code === 'LIMIT_EXCEEDED'
       ? decoded
       : errorResult('COSE_INVALID', decoded.error.message);
   }
-  if (!Array.isArray(decoded.value) || decoded.value.length !== 4) {
+  const value = isCborTag(decoded.value)
+    ? decoded.value.tag === 18n
+      ? decoded.value.content
+      : undefined
+    : decoded.value;
+  if (!Array.isArray(value) || value.length !== 4) {
     return errorResult(
       'COSE_INVALID',
       'COSE_Sign1 must be a four-element CBOR array.'
     );
   }
-  const protectedHeader = parseProtectedHeader(
-    decoded.value[0],
-    limits,
-    budget
-  );
+  const protectedHeader = parseProtectedHeader(value[0], limits, budget);
   if (!protectedHeader.ok) {
     return protectedHeader;
   }
-  const unprotectedHeader = headerFromCbor(decoded.value[1]);
+  const unprotectedHeader = headerFromCbor(value[1]);
   if (!unprotectedHeader.ok) {
     return unprotectedHeader;
   }
-  const payloadValue = decoded.value[2];
-  const signature = asBytes(decoded.value[3], 'signature');
+  const payloadValue = value[2];
+  const signature = asBytes(value[3], 'signature');
   if (!signature.ok) {
     return signature;
   }
@@ -491,9 +507,10 @@ export function parseCoseSign1(
 
 export function parseCoseSign(
   bytes: Uint8Array,
-  limits: Limits = DEFAULT_LIMITS
+  limits: Limits = DEFAULT_LIMITS,
+  suppliedBudget?: LimitBudget
 ): Result<CoseSign> {
-  const budget = createBudget(limits);
+  const budget = suppliedBudget ?? createBudget(limits);
   const decoded = decodeCborWithBudget(bytes, limits, budget);
   if (!decoded.ok) {
     return decoded.error.code === 'LIMIT_EXCEEDED'
