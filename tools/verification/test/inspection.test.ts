@@ -504,6 +504,18 @@ describe('JPEG inspection against ExifTool', () => {
         kind: 'measure',
       },
       {
+        field: 'technical.xResolution',
+        key: 'exif:IFD1/0x011A',
+        tag: 'IFD1:XResolution',
+        kind: 'measure',
+      },
+      {
+        field: 'technical.yResolution',
+        key: 'exif:IFD1/0x011B',
+        tag: 'IFD1:YResolution',
+        kind: 'measure',
+      },
+      {
         field: 'lens.serialNumber',
         key: 'exif:ExifIFD/0xA435',
         tag: 'ExifIFD:LensSerialNumber',

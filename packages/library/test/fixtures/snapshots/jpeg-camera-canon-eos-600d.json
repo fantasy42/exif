@@ -749,9 +749,9 @@
       "valueState": "known"
     },
     {
-      "deletable": false,
+      "deletable": true,
       "diagnostics": [],
-      "editable": false,
+      "editable": true,
       "family": "exif",
       "id": "entry_3624750ede4e9f72a8ca8723794227f57d6daefa3718dde07e44c7ac36b87eba",
       "key": "exif:IFD1/0x011A",
@@ -772,9 +772,9 @@
       "subject": "root"
     },
     {
-      "deletable": false,
+      "deletable": true,
       "diagnostics": [],
-      "editable": false,
+      "editable": true,
       "family": "exif",
       "id": "entry_28a7cd16fd24f7d187d446d11c4f7edb18e4e43a483b7541fd57d0ae3f3b3cf7",
       "key": "exif:IFD1/0x011B",
@@ -795,9 +795,9 @@
       "subject": "root"
     },
     {
-      "deletable": false,
+      "deletable": true,
       "diagnostics": [],
-      "editable": false,
+      "editable": true,
       "family": "exif",
       "id": "entry_678ae1cce54ebff4cd33282efafe0d7969165ff803edd915c65a673e9a7ed220",
       "key": "exif:IFD1/0x0128",
@@ -2533,7 +2533,7 @@
                 "derived": true,
                 "kind": "measure",
                 "unit": "s",
-                "value": 0.012048522073499537
+                "value": 0.012048522073499539
               }
             }
           ],
@@ -2577,7 +2577,7 @@
                 "derived": true,
                 "kind": "measure",
                 "unit": "f-number",
-                "value": 5.656854249492381
+                "value": 5.65685424949238
               }
             }
           ],
@@ -3007,7 +3007,7 @@
           "valueKind": "integer-list"
         },
         {
-          "disagreement": false,
+          "disagreement": true,
           "field": "technical.xResolution",
           "occurrences": [
             {
@@ -3030,12 +3030,33 @@
                 "unit": "px/in",
                 "value": 72
               }
+            },
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_3624750ede4e9f72a8ca8723794227f57d6daefa3718dde07e44c7ac36b87eba",
+                "entry_678ae1cce54ebff4cd33282efafe0d7969165ff803edd915c65a673e9a7ed220"
+              ],
+              "id": "occ_b21f9970be24a7551ee31f091abf0462a21c26e17c9832450356a32b315b4e31",
+              "scope": "jpeg:app1:exif:1/ifd1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 96,
+                  "numerator": 1
+                },
+                "kind": "measure",
+                "unit": "px/in",
+                "value": 0.010416666666666666
+              }
             }
           ],
           "valueKind": "measure"
         },
         {
-          "disagreement": false,
+          "disagreement": true,
           "field": "technical.yResolution",
           "occurrences": [
             {
@@ -3057,6 +3078,27 @@
                 "kind": "measure",
                 "unit": "px/in",
                 "value": 72
+              }
+            },
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_28a7cd16fd24f7d187d446d11c4f7edb18e4e43a483b7541fd57d0ae3f3b3cf7",
+                "entry_678ae1cce54ebff4cd33282efafe0d7969165ff803edd915c65a673e9a7ed220"
+              ],
+              "id": "occ_e971712ccca8c3aec769ae4c9fa2b33ec41a5cd68dfe0668355e6b79c2d0c788",
+              "scope": "jpeg:app1:exif:1/ifd1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 96,
+                  "numerator": 1
+                },
+                "kind": "measure",
+                "unit": "px/in",
+                "value": 0.010416666666666666
               }
             }
           ],

@@ -6,7 +6,12 @@ import {join} from 'node:path';
 import {describe, expect, test} from 'vite-plus/test';
 
 import {parseJpeg, spliceJpeg} from '../../src/codecs/jpeg.ts';
-import {buildTiff, encodeTiffAscii} from '../../src/codecs/exif-tiff.ts';
+import {
+  buildTiff,
+  encodeTiffAscii,
+  encodeTiffRationals,
+  parseTiff,
+} from '../../src/codecs/exif-tiff.ts';
 import {buildXmpPacket} from '../../src/codecs/xmp.ts';
 import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
 import {sha256Hex} from '../../src/core/sha256.ts';
@@ -144,6 +149,20 @@ function inspectFixture(id: string): Result<Inspection> {
 
 function tiffAscii(text: string): Uint8Array {
   const encoded = encodeTiffAscii(text);
+  if (!encoded.ok) {
+    throw new Error(encoded.error.message);
+  }
+  return encoded.value;
+}
+
+function tiffRationals(
+  values: ReadonlyArray<readonly [number, number]>
+): Uint8Array {
+  const encoded = encodeTiffRationals(
+    values.map(([numerator, denominator]) => ({numerator, denominator})),
+    false,
+    'little'
+  );
   if (!encoded.ok) {
     throw new Error(encoded.error.message);
   }
@@ -579,6 +598,219 @@ describe('JPEG inspection', () => {
         (diagnostic) => diagnostic.code === 'EXIF_OFFSET_MISSING'
       )
     ).toBe(true);
+  });
+
+  test('treats duplicate EXIF companions inside one IFD as ambiguous', () => {
+    const tiff = buildTiff({
+      entries: [
+        {
+          tag: 0x01_32,
+          type: 2,
+          valueBytes: tiffAscii('2024:01:02 03:04:05'),
+        },
+      ],
+      children: [
+        {
+          tag: 0x87_69,
+          ifd: {
+            entries: [
+              {tag: 0x90_10, type: 2, valueBytes: tiffAscii('+01:00')},
+              {tag: 0x92_90, type: 2, valueBytes: tiffAscii('111')},
+              {tag: 0x9f_01, type: 2, valueBytes: tiffAscii('+05:00')},
+              {tag: 0x9f_02, type: 2, valueBytes: tiffAscii('222')},
+            ],
+          },
+        },
+        {
+          tag: 0x88_25,
+          ifd: {
+            entries: [
+              {
+                tag: 0x00_02,
+                type: 5,
+                valueBytes: tiffRationals([
+                  [48, 1],
+                  [0, 1],
+                  [0, 1],
+                ]),
+              },
+              {tag: 0x00_01, type: 2, valueBytes: tiffAscii('N')},
+              {tag: 0x9f_03, type: 2, valueBytes: tiffAscii('S')},
+            ],
+          },
+        },
+      ],
+    });
+    if (!tiff.ok) {
+      throw new Error(tiff.error.message);
+    }
+    const patched = tiff.value.slice();
+    const graph = parseTiff(patched);
+    if (!graph.ok) {
+      throw new Error(graph.error.message);
+    }
+    const view = new DataView(
+      patched.buffer,
+      patched.byteOffset,
+      patched.byteLength
+    );
+    for (const ifd of graph.value.ifds) {
+      for (const entry of ifd.entries) {
+        const replacement =
+          entry.tag === 0x9f_01
+            ? 0x90_10
+            : entry.tag === 0x9f_02
+              ? 0x92_90
+              : entry.tag === 0x9f_03
+                ? 0x00_01
+                : undefined;
+        if (replacement !== undefined) {
+          view.setUint16(ifd.offset + 2 + entry.index * 12, replacement, true);
+        }
+      }
+    }
+    const inspected = inspectJpeg(
+      jpegWithSegments([
+        {
+          marker: 0xe1,
+          payload: concat([new TextEncoder().encode('Exif\0\0'), patched]),
+        },
+      ])
+    );
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const modified = fieldView(inspected.value, 'date.modified')
+      ?.occurrences[0];
+    expect(modified?.state).toBe('incomplete');
+    expect(modified?.entries).toHaveLength(1);
+    expect(modified?.value).toMatchObject({
+      kind: 'temporal',
+      year: 2024,
+      month: 1,
+      day: 2,
+      hour: 3,
+      minute: 4,
+      second: 5,
+      zone: 'floating',
+      utcOffsetMinutes: null,
+      precision: 'second',
+    });
+    if (modified?.value?.kind === 'temporal') {
+      expect(modified.value.fractionalSecond).toBeUndefined();
+    }
+    const dateEntry = inspected.value.entries.find(
+      (entry) => entry.key === 'exif:IFD0/0x0132'
+    );
+    expect(dateEntry?.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(
+      expect.arrayContaining([
+        'EXIF_COMPANION_AMBIGUOUS',
+        'EXIF_OFFSET_MISSING',
+      ])
+    );
+    const latitude = fieldView(inspected.value, 'gps.latitude')?.occurrences[0];
+    expect(latitude?.state).toBe('incomplete');
+    expect(latitude?.value).toBeNull();
+    expect(latitude?.entries).toHaveLength(1);
+    const latitudeEntry = inspected.value.entries.find(
+      (entry) => entry.key === 'exif:GPS/0x0002'
+    );
+    expect(
+      latitudeEntry?.diagnostics.map((diagnostic) => diagnostic.code)
+    ).toEqual(
+      expect.arrayContaining([
+        'EXIF_COMPANION_AMBIGUOUS',
+        'COORDINATE_COMPANION_MISSING',
+      ])
+    );
+  });
+
+  test('reports IFD1 preview tags as root field occurrences with local companions', () => {
+    const tiff = buildTiff({
+      entries: [
+        {tag: 0x01_0f, type: 2, valueBytes: tiffAscii('Root Cam')},
+        {tag: 0x01_1a, type: 5, valueBytes: tiffRationals([[100, 1]])},
+        {tag: 0x01_28, type: 3, valueBytes: Uint8Array.of(3, 0)},
+      ],
+      next: {
+        entries: [
+          {tag: 0x01_0f, type: 2, valueBytes: tiffAscii('Thumb Cam')},
+          {tag: 0x01_1a, type: 5, valueBytes: tiffRationals([[72, 1]])},
+          {tag: 0x01_28, type: 3, valueBytes: Uint8Array.of(2, 0)},
+        ],
+      },
+    });
+    if (!tiff.ok) {
+      throw new Error(tiff.error.message);
+    }
+    const inspected = inspectJpeg(
+      jpegWithSegments([
+        {
+          marker: 0xe1,
+          payload: concat([new TextEncoder().encode('Exif\0\0'), tiff.value]),
+        },
+      ])
+    );
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const make = fieldView(inspected.value, 'camera.make');
+    expect(
+      make?.occurrences.map((occurrence) => ({
+        scope: occurrence.scope,
+        text: occurrence.value?.kind === 'text' ? occurrence.value.text : null,
+      }))
+    ).toEqual([
+      {scope: 'jpeg:app1:exif:1/ifd0', text: 'Root Cam'},
+      {scope: 'jpeg:app1:exif:1/ifd1', text: 'Thumb Cam'},
+    ]);
+    expect(make?.disagreement).toBe(true);
+    const resolution = fieldView(
+      inspected.value,
+      'technical.xResolution'
+    )?.occurrences;
+    expect(resolution).toHaveLength(2);
+    const ifd0Resolution = resolution?.find((occurrence) =>
+      occurrence.scope.endsWith('/ifd0')
+    );
+    const ifd1Resolution = resolution?.find((occurrence) =>
+      occurrence.scope.endsWith('/ifd1')
+    );
+    expect(ifd0Resolution?.value).toMatchObject({
+      kind: 'measure',
+      unit: 'px/in',
+      value: 254,
+      derived: true,
+    });
+    expect(ifd1Resolution?.value).toMatchObject({
+      kind: 'measure',
+      unit: 'px/in',
+      value: 72,
+    });
+    const entriesById = new Map(
+      inspected.value.entries.map((entry) => [entry.id, entry])
+    );
+    const ifd0Unit = inspected.value.entries.find(
+      (entry) => entry.key === 'exif:IFD0/0x0128'
+    );
+    const ifd1Unit = inspected.value.entries.find(
+      (entry) => entry.key === 'exif:IFD1/0x0128'
+    );
+    expect(
+      ifd0Resolution?.entries.map((id) => entriesById.get(id)?.key)
+    ).toEqual(expect.arrayContaining(['exif:IFD0/0x011A', 'exif:IFD0/0x0128']));
+    expect(
+      ifd1Resolution?.entries.map((id) => entriesById.get(id)?.key)
+    ).toEqual(expect.arrayContaining(['exif:IFD1/0x011A', 'exif:IFD1/0x0128']));
+    expect(ifd0Resolution?.entries).not.toContain(ifd1Unit?.id);
+    expect(ifd1Resolution?.entries).not.toContain(ifd0Unit?.id);
+    const ifd1Make = inspected.value.entries.find(
+      (entry) => entry.key === 'exif:IFD1/0x010F'
+    );
+    expect(ifd1Make?.editable).toBe(true);
+    expect(ifd1Make?.deletable).toBe(true);
   });
 
   test('decodes standard rational GPS time and keeps missing-offset state honest', () => {

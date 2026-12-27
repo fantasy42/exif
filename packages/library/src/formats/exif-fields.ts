@@ -155,11 +155,16 @@ function buildMappingIndex(): ExifMappingIndex {
 const MAPPING_INDEX = buildMappingIndex();
 
 function fieldIdForMapping(ifd: TiffIfd, tag: number): FieldId | undefined {
-  const kind = ifdKind(ifd);
+  const kind = mappingIfdKind(ifd);
   if (kind === 'other') {
     return undefined;
   }
   return MAPPING_INDEX.byIfdTag.get(mappingKey(kind, tag));
+}
+
+function mappingIfdKind(ifd: TiffIfd): ExifIfdKind | 'other' {
+  const kind = ifdKind(ifd);
+  return kind === 'ifd1' ? 'ifd0' : kind;
 }
 
 function entryRole(ifd: TiffIfd, entry: TiffEntry): Entry['role'] {
@@ -331,17 +336,7 @@ export function readExifCarrier(input: ReadExifCarrierInput): void {
   const ifdNames = nameIfds(graph.ifds);
   const decodedEntries = new Map<TiffEntry, DecodedEntry>();
   const entriesById = new Map<number, Map<number, Array<Entry>>>();
-  const ifdsByKind = new Map<ExifIfdKind, Array<TiffIfd>>();
   for (const ifd of graph.ifds) {
-    const kind = ifdKind(ifd);
-    if (kind !== 'other') {
-      const list = ifdsByKind.get(kind);
-      if (list) {
-        list.push(ifd);
-      } else {
-        ifdsByKind.set(kind, [ifd]);
-      }
-    }
     const ifdName = ifdNames.get(ifd)!;
     const ifdScope = `${carrierScope}/${ifdName.scope}`;
     const byTag = new Map<number, Array<Entry>>();
@@ -390,10 +385,9 @@ export function readExifCarrier(input: ReadExifCarrierInput): void {
       (mapping) => mapping.role === 'value'
     );
     for (const mapping of valueMappings) {
-      const ifds = ifdsByKind.get(mapping.ifd);
-      if (!ifds) {
-        continue;
-      }
+      const ifds = graph.ifds.filter(
+        (ifd) => mappingIfdKind(ifd) === mapping.ifd
+      );
       for (const ifd of ifds) {
         const ifdName = ifdNames.get(ifd)!;
         const ifdScope = `${carrierScope}/${ifdName.scope}`;
@@ -420,31 +414,37 @@ export function readExifCarrier(input: ReadExifCarrierInput): void {
               companionMapping.ifd,
               graph
             );
-            const matchingIfds = candidateIfds.filter((candidateIfd) =>
-              candidateIfd.entries.some(
-                (candidate) => candidate.tag === companionMapping.tag
-              )
-            );
-            if (matchingIfds.length === 0) {
+            const companionCandidates: Array<{
+              ifd: TiffIfd;
+              entry: TiffEntry;
+            }> = [];
+            for (const candidateIfd of candidateIfds) {
+              for (const candidateEntry of candidateIfd.entries) {
+                if (candidateEntry.tag === companionMapping.tag) {
+                  companionCandidates.push({
+                    ifd: candidateIfd,
+                    entry: candidateEntry,
+                  });
+                }
+              }
+            }
+            if (companionCandidates.length === 0) {
               continue;
             }
-            if (matchingIfds.length > 1) {
+            if (companionCandidates.length > 1) {
               valueBoard.diagnostics.push(
                 warning(
                   'EXIF_COMPANION_AMBIGUOUS',
-                  `Companion tag ${hexTag(companionMapping.tag)} is present in more than one owning IFD.`,
+                  `Companion tag ${hexTag(companionMapping.tag)} has more than one candidate in the owning IFD block.`,
                   {subject, scope: ifdScope}
                 )
               );
               continue;
             }
-            const companionIfd = matchingIfds[0]!;
-            const companionEntry = companionIfd.entries.find(
-              (candidate) => candidate.tag === companionMapping.tag
-            )!;
-            const decodedCompanion = decodedEntries.get(companionEntry);
+            const companion = companionCandidates[0]!;
+            const decodedCompanion = decodedEntries.get(companion.entry);
             const entryBoard = entriesById
-              .get(companionIfd.offset)
+              .get(companion.ifd.offset)
               ?.get(companionMapping.tag)?.[0];
             if (decodedCompanion && entryBoard) {
               companionDecoded.set(companionMapping.tag, decodedCompanion);
