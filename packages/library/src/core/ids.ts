@@ -30,3 +30,25 @@ export function makeOccurrenceId(
   );
   return `occ_${digest}`;
 }
+
+export function makeEntryId(
+  subject: string,
+  scope: string,
+  family: string,
+  key: string,
+  part?: string
+): string {
+  const digest = sha256Hex(
+    encodeUtf8(
+      canonicalJson({
+        libraryVersion: LIBRARY_VERSION,
+        subject,
+        scope,
+        family,
+        key,
+        ...(part === undefined ? null : {part}),
+      })
+    )
+  );
+  return `entry_${digest}`;
+}

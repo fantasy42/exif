@@ -711,6 +711,10 @@ describe('XMP packets and range edits', () => {
       'Flash'
     );
     expect(flash?.value.kind).toBe('struct');
+    expect(flash?.value.raw.type).toBe('xmp.struct');
+    expect(JSON.stringify(flash?.value.raw.data)).toContain(
+      '"localName":"Fired"'
+    );
     expect(
       flash?.value.children?.map((child) => [
         child.name.namespaceUri,

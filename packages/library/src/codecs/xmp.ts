@@ -221,7 +221,14 @@ function parseValueNode(
       kind: 'struct',
       name,
       ...(lang === undefined ? null : {lang}),
-      raw: {type: 'xmp.struct', data: children.map((child) => child.raw.data)},
+      raw: {
+        type: 'xmp.struct',
+        data: children.map((child) => ({
+          namespaceUri: child.name.namespaceUri,
+          localName: child.name.localName,
+          raw: child.raw,
+        })),
+      },
       children,
       source: {element},
     });
@@ -281,7 +288,14 @@ function parseValueNode(
     kind: 'struct',
     name,
     ...(lang === undefined ? null : {lang}),
-    raw: {type: 'xmp.struct', data: children.map((child) => child.raw.data)},
+    raw: {
+      type: 'xmp.struct',
+      data: children.map((child) => ({
+        namespaceUri: child.name.namespaceUri,
+        localName: child.name.localName,
+        raw: child.raw,
+      })),
+    },
     children,
     source: {element},
   });

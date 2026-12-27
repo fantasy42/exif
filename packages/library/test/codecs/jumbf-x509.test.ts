@@ -180,7 +180,7 @@ function descriptionBox(uuid: string, label: string, id: number): Uint8Array {
   const labelBytes = encoder.encode(`${label}\0`);
   const payload = new Uint8Array(16 + 1 + labelBytes.length + 4);
   payload.set(uuidBytes(uuid), 0);
-  payload[16] = 0x03;
+  payload[16] = 0x06;
   payload.set(labelBytes, 17);
   new DataView(payload.buffer).setUint32(17 + labelBytes.length, id, false);
   return jumbfBox('jumd', payload);
@@ -332,6 +332,20 @@ describe('CBOR, JUMBF and COSE', () => {
       'jumd',
       'json',
     ]);
+    const labelOnly = encoder.encode('c2pa\0');
+    const labelOnlyPayload = new Uint8Array(16 + 1 + labelOnly.length);
+    labelOnlyPayload.set(uuidBytes('63327061-0011-0010-8000-00aa00389b71'), 0);
+    labelOnlyPayload[16] = 0x03;
+    labelOnlyPayload.set(labelOnly, 17);
+    const labelOnlyParsed = parseJumbf(
+      jumbfBox('jumb', jumbfBox('jumd', labelOnlyPayload))
+    );
+    expect(labelOnlyParsed.ok).toBe(true);
+    if (labelOnlyParsed.ok) {
+      const labelOnlyDesc = findJumbfDescription(labelOnlyParsed.value[0]!);
+      expect(labelOnlyDesc).toMatchObject({label: 'c2pa'});
+      expect(labelOnlyDesc?.id).toBeUndefined();
+    }
     const extendedBytes = jumbfBox('json', encoder.encode('{}'), true);
     const extended = parseJumbf(extendedBytes);
     expect(extended.ok).toBe(true);

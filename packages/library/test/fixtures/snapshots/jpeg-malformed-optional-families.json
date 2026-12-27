@@ -1,0 +1,3586 @@
+{
+  "capabilities": {
+    "fields": {
+      "author": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "camera.make": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "camera.model": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "camera.serialNumber": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "camera.software": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "comment": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "copyright": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "date.created": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "date.modified": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "date.taken": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "description": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.aperture": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.contrast": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.digitalZoom": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.exposureProgram": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.flash": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.iso": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.isoSpeed": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.meteringMode": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.mode": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.recommendedExposureIndex": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.saturation": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.sceneCaptureType": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.sceneType": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.sensitivityType": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.sharpness": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.shutterSpeed": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.standardOutputSensitivity": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.whiteBalance": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.altitude": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.date": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.dateTime": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.latitude": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.longitude": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.time": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "lens.focalLength": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "lens.focalLength35mm": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "lens.make": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "lens.model": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "lens.serialNumber": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "technical.bitsPerChannel": {
+        "add": false,
+        "delete": false,
+        "edit": false,
+        "read": true,
+        "reason": "STRUCTURAL_READ_ONLY"
+      },
+      "technical.colorSpace": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "technical.orientation": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "technical.xResolution": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "technical.yResolution": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      }
+    },
+    "operations": {
+      "clean": true,
+      "edit": true
+    }
+  },
+  "diagnostics": [
+    {
+      "code": "XML_NAMESPACE_UNDECLARED",
+      "message": "Namespace prefix \"x\" is not declared.",
+      "scope": "jpeg:app1:xmp:1",
+      "severity": "warning",
+      "subject": "root"
+    },
+    {
+      "code": "IPTC_IIM_INVALID",
+      "message": "IPTC-IIM dataset data exceeds its limit or the input bounds.",
+      "scope": "jpeg:app13:photoshop:1/iptc/0",
+      "severity": "warning",
+      "subject": "root"
+    },
+    {
+      "code": "XMP_EXTENDED_INVALID",
+      "message": "Extended XMP chunk is truncated.",
+      "scope": "jpeg:app1:xmp-extended:chunk:1",
+      "severity": "warning",
+      "subject": "root"
+    }
+  ],
+  "entries": [
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_fc1aa57049af55a835cea5e3024a85988be1d7df2be039ad7693bc7a23bc7f57",
+      "key": "container:SOF0/precision",
+      "raw": {
+        "bytes": {
+          "$bytes": "CAAwAEADASIAAhEBAxEB"
+        },
+        "data": {
+          "componentCount": 3,
+          "height": 48,
+          "marker": 192,
+          "precision": 8,
+          "variant": "baseline",
+          "width": 64
+        },
+        "type": "jpeg.sof.precision"
+      },
+      "role": "structure",
+      "scope": "jpeg:sof:1",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [8, 8, 8]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_4f7cc1cabc258cc66b9fe9e45509f228bea8fabbb2d79f23d029808330139aec",
+      "key": "container:JFIF/version",
+      "raw": {
+        "bytes": {
+          "$bytes": "AQE="
+        },
+        "data": {
+          "major": 1,
+          "minor": 1
+        },
+        "type": "jpeg.jfif.version"
+      },
+      "role": "structure",
+      "scope": "jpeg:app0:jfif:1",
+      "subject": "root"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_5d932da59ca7a9dc7f39103d3b778e5918dbbe7225154a2cb6ceec608d4828e9",
+      "key": "container:JFIF/resolutionUnit",
+      "raw": {
+        "bytes": {
+          "$bytes": "AQ=="
+        },
+        "data": 1,
+        "type": "jpeg.jfif.resolutionUnit"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app0:jfif:1",
+      "subject": "root"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_32aaf84785de3541c17247028eb57fe7ff972243fe478a4eebfa70c64ad86f1a",
+      "key": "container:JFIF/xDensity",
+      "raw": {
+        "bytes": {
+          "$bytes": "AEg="
+        },
+        "data": 72,
+        "type": "jpeg.jfif.xDensity"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app0:jfif:1",
+      "subject": "root"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_3639307958b50526500b4370e4d54a6cf4aa7345323d7f5d81bbdb2cadfea9a5",
+      "key": "container:JFIF/yDensity",
+      "raw": {
+        "bytes": {
+          "$bytes": "AEg="
+        },
+        "data": 72,
+        "type": "jpeg.jfif.yDensity"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app0:jfif:1",
+      "subject": "root"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_4d9bc29f2d35fb2a6aa4654c28acae3b51fde39e5f9faf19379bb7a7f6f9cf5e",
+      "key": "container:JFIF/thumbnail",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAA="
+        },
+        "data": {
+          "height": 0,
+          "width": 0
+        },
+        "type": "jpeg.jfif.thumbnail"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app0:jfif:1",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_76b034d75425c8758e57fa8d40caf433bebe24f6617bf8963fa2775f780dea6b",
+      "key": "exif:IFD0/0x010E",
+      "raw": {
+        "bytes": {
+          "$bytes": "QSBzeW50aGV0aWMgdmVyaWZpY2F0aW9uIGltYWdlAA=="
+        },
+        "data": "A synthetic verification image",
+        "text": "A synthetic verification image",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "A synthetic verification image"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_8afe75e545f6be2285b631b7fc189fd42fe4a0c822cdcb3c3ac4746768da8a3b",
+      "key": "exif:IFD0/0x010F",
+      "raw": {
+        "bytes": {
+          "$bytes": "TGlicmFyeSBDYW1lcmEgQ28uAA=="
+        },
+        "data": "Library Camera Co.",
+        "text": "Library Camera Co.",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Library Camera Co."
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_379f535b2fe1fb8d217d2b88aae4aa5112053c2edd83151563d8941c692f5253",
+      "key": "exif:IFD0/0x0110",
+      "raw": {
+        "bytes": {
+          "$bytes": "TEMtMjAwMCBQcm8A"
+        },
+        "data": "LC-2000 Pro",
+        "text": "LC-2000 Pro",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "LC-2000 Pro"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_d2a53088f0189d98fe94a8478c471065c6563defad0c72a2b8516947393e918b",
+      "key": "exif:IFD0/0x0112",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAY="
+        },
+        "data": [6],
+        "type": "exif.SHORT"
+      },
+      "role": "interpretation",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [6]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_51584c7c709b0bdf4e17ef9cd0ea77b2bba1b5aa2053dcda4621786975907fd0",
+      "key": "exif:IFD0/0x011A",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAABLAAAAAE="
+        },
+        "data": [
+          {
+            "denominator": 1,
+            "numerator": 300
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_7068f0ec5f287e6be8163309062e415d7d10653fab0d7bc018c225380a8012e8",
+      "key": "exif:IFD0/0x011B",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAABLAAAAAE="
+        },
+        "data": [
+          {
+            "denominator": 1,
+            "numerator": 300
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_7ecb01839136abe79b3211b6124c1cf84936d226533177abba1c199a5cc4d4df",
+      "key": "exif:IFD0/0x0128",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAI="
+        },
+        "data": [2],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [2]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_f8598962685b573285a7699f7bdc5db0b02b88d93c523a2335cba7556b09f4c0",
+      "key": "exif:IFD0/0x0131",
+      "raw": {
+        "bytes": {
+          "$bytes": "Rml4dHVyZSBUb29sIDEuMAA="
+        },
+        "data": "Fixture Tool 1.0",
+        "text": "Fixture Tool 1.0",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Fixture Tool 1.0"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_94a1f6443254abad5c14a5f1666de6a017ed70049489974347efb34bc1a90cec",
+      "key": "exif:IFD0/0x0132",
+      "raw": {
+        "bytes": {
+          "$bytes": "MjAyNDoxMjoyNiAxNjoyNTo1MQA="
+        },
+        "data": "2024:12:26 16:25:51",
+        "text": "2024:12:26 16:25:51",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "2024:12:26 16:25:51"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_4b6002ca47bd30cb490a4191df22b1662211fe534a8117424af9ce0196af1c80",
+      "key": "exif:IFD0/0x013B",
+      "raw": {
+        "bytes": {
+          "$bytes": "Rml4dHVyZSBBdXRob3IA"
+        },
+        "data": "Fixture Author",
+        "text": "Fixture Author",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Fixture Author"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_57b29d4070853c06dffaf6cd78951472176fa7ea3d7af9e8b6a62899a1446551",
+      "key": "exif:IFD0/0x0213",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAE="
+        },
+        "data": [1],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [1]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_45012884159642812429b14fb2e15a24c1834b0b879195241d0e35fe7e66ac45",
+      "key": "exif:IFD0/0x8298",
+      "raw": {
+        "bytes": {
+          "$bytes": "Q29weXJpZ2h0IDIwMjQgTGlicmFyeSBUZXN0AA=="
+        },
+        "data": "Copyright 2024 Library Test",
+        "text": "Copyright 2024 Library Test",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Copyright 2024 Library Test"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_815b8fe9f264e11f83eb05f4556ff3799b3cf2ebcd7900f3e3ca7e8c0084a79d",
+      "key": "exif:IFD0/0x8769",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAABWA=="
+        },
+        "data": [344],
+        "type": "exif.LONG"
+      },
+      "role": "structure",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [344]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_8692f78378ca9c5e0d929f46d4a4578f7b9d1c8f9583739c751a3b13d5d5698b",
+      "key": "exif:IFD0/0x8825",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAADmA=="
+        },
+        "data": [920],
+        "type": "exif.LONG"
+      },
+      "role": "structure",
+      "scope": "jpeg:app1:exif:1/ifd0",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [920]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_b0e01936683337aa4583c170d7c21057d16b231f710cf26cb65b2cb1d708949e",
+      "key": "exif:IFD1/0x0103",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAY="
+        },
+        "data": [6],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd1",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [6]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_3624750ede4e9f72a8ca8723794227f57d6daefa3718dde07e44c7ac36b87eba",
+      "key": "exif:IFD1/0x011A",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAASAAAAAE="
+        },
+        "data": [
+          {
+            "denominator": 1,
+            "numerator": 72
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd1",
+      "subject": "root"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_28a7cd16fd24f7d187d446d11c4f7edb18e4e43a483b7541fd57d0ae3f3b3cf7",
+      "key": "exif:IFD1/0x011B",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAASAAAAAE="
+        },
+        "data": [
+          {
+            "denominator": 1,
+            "numerator": 72
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd1",
+      "subject": "root"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_678ae1cce54ebff4cd33282efafe0d7969165ff803edd915c65a673e9a7ed220",
+      "key": "exif:IFD1/0x0128",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAI="
+        },
+        "data": [2],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/ifd1",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [2]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_12d1365154a368f989df046fd0efba68dc86184207da3436284e2ca7f9d135c9",
+      "key": "exif:IFD1/0x0201",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAExA=="
+        },
+        "data": [1220],
+        "type": "exif.LONG"
+      },
+      "role": "structure",
+      "scope": "jpeg:app1:exif:1/ifd1",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [1220]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_82412885042480be0e155e3e130ae9b61e149ee61c893a297f324cdf0a2de31a",
+      "key": "exif:IFD1/0x0202",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAACuQ=="
+        },
+        "data": [697],
+        "type": "exif.LONG"
+      },
+      "role": "structure",
+      "scope": "jpeg:app1:exif:1/ifd1",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [697]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_3de24c2f7bdae3f5abf846e09358ef6b33c206d9c9d1e917a576605ce0fd5d6d",
+      "key": "exif:ExifIFD/0x829A",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAAAQAAAH0="
+        },
+        "data": [
+          {
+            "denominator": 125,
+            "numerator": 1
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_e3e7916c15f63fac3686fbec126234079ad9f77d2eb204e1161a2b3f5a7b76f3",
+      "key": "exif:ExifIFD/0x829D",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAADgAAAAU="
+        },
+        "data": [
+          {
+            "denominator": 5,
+            "numerator": 14
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_4a855136dfcb010929cd68e48ff17fe93d7e343bad4e1363cf267442d1a6b207",
+      "key": "exif:ExifIFD/0x8822",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAM="
+        },
+        "data": [3],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [3]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_e0d8b370d0147e60d0180ca7c1f090dd950025a7244e1d0669d4eddbd2592d0a",
+      "key": "exif:ExifIFD/0x8827",
+      "raw": {
+        "bytes": {
+          "$bytes": "AMg="
+        },
+        "data": [200],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [200]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_beed0eafa37d50f47d6f630a44b5e33054b0bb138b7d8d86375a54b65bf7f534",
+      "key": "exif:ExifIFD/0x9000",
+      "raw": {
+        "bytes": {
+          "$bytes": "MDIzMg=="
+        },
+        "data": {
+          "$bytes": "MDIzMg=="
+        },
+        "type": "exif.UNDEFINED"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "bytes": {
+          "$bytes": "MDIzMg=="
+        },
+        "kind": "bytes"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_62620713c37d6800387b3a609e3b5bb5dcd5c3e2b38c1e621a2c29d18dc14496",
+      "key": "exif:ExifIFD/0x9003",
+      "raw": {
+        "bytes": {
+          "$bytes": "MjAyNDoxMjoyNiAxNDoyNTo1MQA="
+        },
+        "data": "2024:12:26 14:25:51",
+        "text": "2024:12:26 14:25:51",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "2024:12:26 14:25:51"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_35e27579930882f4a3d2a7a3d033f111f465bcecb33ec210e0b418138590d4dc",
+      "key": "exif:ExifIFD/0x9004",
+      "raw": {
+        "bytes": {
+          "$bytes": "MjAyNDoxMjoyNiAxNDoyNTo1MgA="
+        },
+        "data": "2024:12:26 14:25:52",
+        "text": "2024:12:26 14:25:52",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "2024:12:26 14:25:52"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_83afce804bb978a32aa926dc7193fd0f1aff3e1291647323b9938500e3fe1d05",
+      "key": "exif:ExifIFD/0x9010",
+      "raw": {
+        "bytes": {
+          "$bytes": "KzAxOjAwAA=="
+        },
+        "data": "+01:00",
+        "text": "+01:00",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "+01:00"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_8f81b724ad6f0b946057c92a48ee691ca4eaa283e1563afff1c6552fbeea9eca",
+      "key": "exif:ExifIFD/0x9011",
+      "raw": {
+        "bytes": {
+          "$bytes": "KzAxOjAwAA=="
+        },
+        "data": "+01:00",
+        "text": "+01:00",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "+01:00"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_1c935eeed2c7f95883916f4ffdd72fdc8901508adce869e94c6c5279b8462942",
+      "key": "exif:ExifIFD/0x9012",
+      "raw": {
+        "bytes": {
+          "$bytes": "KzAxOjAwAA=="
+        },
+        "data": "+01:00",
+        "text": "+01:00",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "+01:00"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_8ed27458ad087d19a447797884f8412826d1f80b51a040c4ebcc10c72caacd2e",
+      "key": "exif:ExifIFD/0x9101",
+      "raw": {
+        "bytes": {
+          "$bytes": "AQIDAA=="
+        },
+        "data": {
+          "$bytes": "AQIDAA=="
+        },
+        "type": "exif.UNDEFINED"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "bytes": {
+          "$bytes": "AQIDAA=="
+        },
+        "kind": "bytes"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_bc73ef098d54e4911875f0fcad3fa8e1999d3ab8dc8bf3cbe3931413446280dd",
+      "key": "exif:ExifIFD/0x9207",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAU="
+        },
+        "data": [5],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [5]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_60ec5c845492e02fc93b200cf00127d998c8ac72f934843c93927e9c218d6704",
+      "key": "exif:ExifIFD/0x9209",
+      "raw": {
+        "bytes": {
+          "$bytes": "AB8="
+        },
+        "data": [31],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [31]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_aac5fbfca8685b7e291895d0911b8e4753f9374493ae0087a5a3a798ac1444fd",
+      "key": "exif:ExifIFD/0x920A",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAAIwAAAAE="
+        },
+        "data": [
+          {
+            "denominator": 1,
+            "numerator": 35
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_b2bdef3033a242a0b4337c6dc5003c0c769941c8b5e1856827bcfd47eb66729e",
+      "key": "exif:ExifIFD/0x9286",
+      "raw": {
+        "bytes": {
+          "$bytes": "QVNDSUkAAABSaWNoIHN5bnRoZXRpYyBjb21tZW50"
+        },
+        "data": {
+          "$bytes": "QVNDSUkAAABSaWNoIHN5bnRoZXRpYyBjb21tZW50"
+        },
+        "type": "exif.UNDEFINED"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "bytes": {
+          "$bytes": "QVNDSUkAAABSaWNoIHN5bnRoZXRpYyBjb21tZW50"
+        },
+        "kind": "bytes"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_11bd53296588625aeb1954df4cbb23f6f7d1b80692a11e52400171a14407e515",
+      "key": "exif:ExifIFD/0x9290",
+      "raw": {
+        "bytes": {
+          "$bytes": "MDcyMAA="
+        },
+        "data": "0720",
+        "text": "0720",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "0720"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_7ebc8af667ebe86ef739a4ed01de012c52b6a78bd58b8784cac691f36d78bf16",
+      "key": "exif:ExifIFD/0x9291",
+      "raw": {
+        "bytes": {
+          "$bytes": "MDQyMAA="
+        },
+        "data": "0420",
+        "text": "0420",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "0420"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_5e41df347a3db81873c1af72bcc86e5ccd6e8bd745b0346566500b532595978b",
+      "key": "exif:ExifIFD/0x9292",
+      "raw": {
+        "bytes": {
+          "$bytes": "MDUyMAA="
+        },
+        "data": "0520",
+        "text": "0520",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "0520"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_f27acf92699bccf4c613e5d77c0d4dcd562acd8b36b00047d755346f327fbec5",
+      "key": "exif:ExifIFD/0xA001",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAE="
+        },
+        "data": [1],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [1]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_b1524e5079a8ab83f0aba7fdd776aa7fe25daf0ff9a903f08ac4d6d7838215b7",
+      "key": "exif:ExifIFD/0xA301",
+      "raw": {
+        "bytes": {
+          "$bytes": "AQ=="
+        },
+        "data": {
+          "$bytes": "AQ=="
+        },
+        "type": "exif.UNDEFINED"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "bytes": {
+          "$bytes": "AQ=="
+        },
+        "kind": "bytes"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_21aef9612c02b591e4b3ffae8db8b2ff7ddc36cab90829507e8b4e8194a4ae58",
+      "key": "exif:ExifIFD/0xA402",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAE="
+        },
+        "data": [1],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [1]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_8c9d83f0a9b09c171c6e7ef5bfc8b40c49c7ff0b973eddec081c8df4d023bccc",
+      "key": "exif:ExifIFD/0xA403",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAA="
+        },
+        "data": [0],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [0]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_91dc6df5477fca441931eedc99c3bfc919ae9b69a629f1d40b3c9ff75ecc20cb",
+      "key": "exif:ExifIFD/0xA404",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAAAAAAAAE="
+        },
+        "data": [
+          {
+            "denominator": 1,
+            "numerator": 0
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_500ac4c437fb3c3e211fea47dd4a518918e15cec074da9c767aa7d8cc8e4c407",
+      "key": "exif:ExifIFD/0xA405",
+      "raw": {
+        "bytes": {
+          "$bytes": "ADQ="
+        },
+        "data": [52],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [52]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_fde630658cf877c50f5b6f3bc8f98880c3df29c9e37ac4624e8da3c6ab561fc3",
+      "key": "exif:ExifIFD/0xA406",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAI="
+        },
+        "data": [2],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [2]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_de68f5933bdb086570c2e23b3c6709f7313b5e01a00bba860f3373aa8a16777f",
+      "key": "exif:ExifIFD/0xA408",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAE="
+        },
+        "data": [1],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [1]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_d2ea3f875454f47bb3b558ebfd11ee2a24b707ec9319ef1d87781b6e6c571abb",
+      "key": "exif:ExifIFD/0xA409",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAI="
+        },
+        "data": [2],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [2]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_9373c052a36f6eaa8fae23116f8a406743cfc56aac48102181ae3090352a90de",
+      "key": "exif:ExifIFD/0xA40A",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAE="
+        },
+        "data": [1],
+        "type": "exif.SHORT"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [1]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_02c0d3e2387052b8536c3d662509d67083c837cbfbaa3d3d9637cf0a9a46f2d7",
+      "key": "exif:ExifIFD/0xA431",
+      "raw": {
+        "bytes": {
+          "$bytes": "U04tMDAwMQA="
+        },
+        "data": "SN-0001",
+        "text": "SN-0001",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "SN-0001"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_e810cc3defbdb0a962e3ca1c96c0c9cc1b170727affd5d15a50ec56b42988c92",
+      "key": "exif:ExifIFD/0xA433",
+      "raw": {
+        "bytes": {
+          "$bytes": "TGVucyBNYWtlcgA="
+        },
+        "data": "Lens Maker",
+        "text": "Lens Maker",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Lens Maker"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_d328ac6f28f8e62f5e1f2ed5698f4537375ab4a273aa6c17885038d5abded361",
+      "key": "exif:ExifIFD/0xA434",
+      "raw": {
+        "bytes": {
+          "$bytes": "TEMgMzVtbSBmLzIuOAA="
+        },
+        "data": "LC 35mm f/2.8",
+        "text": "LC 35mm f/2.8",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "LC 35mm f/2.8"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_bb65d0ba28b01992b6b7167942b43018abab1ed45dab591193d7cf34593a2527",
+      "key": "exif:ExifIFD/0xA435",
+      "raw": {
+        "bytes": {
+          "$bytes": "TFMtMDAwMgA="
+        },
+        "data": "LS-0002",
+        "text": "LS-0002",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/exif",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "LS-0002"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "exif",
+      "id": "entry_3702148e06aea17f314e40b935fdaac0f3d114ec5360a692d15b771cebe5a6ee",
+      "key": "exif:GPS/0x0000",
+      "raw": {
+        "bytes": {
+          "$bytes": "AgMAAA=="
+        },
+        "data": [2, 3, 0, 0],
+        "type": "exif.BYTE"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/gps",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [2, 3, 0, 0]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_2d567be0e60f6c68f81535bbf377a716008c289e74c5a26e8d37e933a63ccafc",
+      "key": "exif:GPS/0x0001",
+      "raw": {
+        "bytes": {
+          "$bytes": "TgA="
+        },
+        "data": "N",
+        "text": "N",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/gps",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "N"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_752501b4257b2d2ff7f9a41a9fecd730b7098f70ebb2719cb298b443b48fd969",
+      "key": "exif:GPS/0x0002",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAAMAAAAAEAAAAzAAAAAQAAAusAAAAZ"
+        },
+        "data": [
+          {
+            "denominator": 1,
+            "numerator": 48
+          },
+          {
+            "denominator": 1,
+            "numerator": 51
+          },
+          {
+            "denominator": 25,
+            "numerator": 747
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/gps",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_125e97c0d8af34d17c4515010901fb17105ca3ab4010782fe0d12edb1f7577a4",
+      "key": "exif:GPS/0x0003",
+      "raw": {
+        "bytes": {
+          "$bytes": "RQA="
+        },
+        "data": "E",
+        "text": "E",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/gps",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "E"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_e02f864c63031b00c49b19cb6b13db26680fdc0e1afb666eec6ff72baced1dd7",
+      "key": "exif:GPS/0x0004",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAAAgAAAAEAAAARAAAAAQAAAMkAAAAF"
+        },
+        "data": [
+          {
+            "denominator": 1,
+            "numerator": 2
+          },
+          {
+            "denominator": 1,
+            "numerator": 17
+          },
+          {
+            "denominator": 5,
+            "numerator": 201
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/gps",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_02ea27e07c1395804cffc6c686989a363e546c76de266db5ece162ffcb9b143c",
+      "key": "exif:GPS/0x0005",
+      "raw": {
+        "bytes": {
+          "$bytes": "AA=="
+        },
+        "data": [0],
+        "type": "exif.BYTE"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/gps",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [0]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_78c61df4d516ce9c7f758617486bad213ab267186c225c6b18181d5c69ecbbe7",
+      "key": "exif:GPS/0x0006",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAARwAAAAI="
+        },
+        "data": [
+          {
+            "denominator": 2,
+            "numerator": 71
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/gps",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_79d73c5bd180fdefaf57922fe42cb2dd6d85c29afc29896a401a89946ba32b85",
+      "key": "exif:GPS/0x0007",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAAADgAAAAEAAAAZAAAAAQAAADMAAAAB"
+        },
+        "data": [
+          {
+            "denominator": 1,
+            "numerator": 14
+          },
+          {
+            "denominator": 1,
+            "numerator": 25
+          },
+          {
+            "denominator": 1,
+            "numerator": 51
+          }
+        ],
+        "type": "exif.RATIONAL"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/gps",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "exif",
+      "id": "entry_4aefd5858ac37ac781b781c6f88a30c41951873462b45dc00e530f723e0f71f1",
+      "key": "exif:GPS/0x001D",
+      "raw": {
+        "bytes": {
+          "$bytes": "MjAyNDoxMjoyNgA="
+        },
+        "data": "2024:12:26",
+        "text": "2024:12:26",
+        "type": "exif.ascii"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/gps",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "2024:12:26"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_82a5f9de419d7881ed0795081689136c91686d85db5bd6c4c949a45b825b1662",
+      "key": "container:SOF0/precision",
+      "raw": {
+        "bytes": {
+          "$bytes": "CAAMABADASIAAhEBAxEB"
+        },
+        "data": {
+          "componentCount": 3,
+          "height": 12,
+          "marker": 192,
+          "precision": 8,
+          "variant": "baseline",
+          "width": 16
+        },
+        "type": "jpeg.sof.precision"
+      },
+      "role": "structure",
+      "scope": "jpeg:app1:exif:1/preview/ifd1/jpeg:sof:1",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [8, 8, 8]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_ef3ea1e2585b8a60e7a9b63b84c0ad5c26281d022665274a30f56e4d9ef4e85e",
+      "key": "container:JFIF/version",
+      "raw": {
+        "bytes": {
+          "$bytes": "AQE="
+        },
+        "data": {
+          "major": 1,
+          "minor": 1
+        },
+        "type": "jpeg.jfif.version"
+      },
+      "role": "structure",
+      "scope": "jpeg:app1:exif:1/preview/ifd1/jpeg:app0:jfif:1",
+      "subject": "root"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_3f9c3c30eac4db33ed0301cff1520ac7a38e00355c4c2bcd0a0489f59693ceee",
+      "key": "container:JFIF/resolutionUnit",
+      "raw": {
+        "bytes": {
+          "$bytes": "AQ=="
+        },
+        "data": 1,
+        "type": "jpeg.jfif.resolutionUnit"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/preview/ifd1/jpeg:app0:jfif:1",
+      "subject": "root"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_38255d28e0eebfd28cb46a99e27a29028edd27a469762d3d296f4f416c4962da",
+      "key": "container:JFIF/xDensity",
+      "raw": {
+        "bytes": {
+          "$bytes": "AEg="
+        },
+        "data": 72,
+        "type": "jpeg.jfif.xDensity"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/preview/ifd1/jpeg:app0:jfif:1",
+      "subject": "root"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_dff56c8089db4c5ba2dd7f4f1d2469d8588acedd7dc1c1107e6b2c6fc7844405",
+      "key": "container:JFIF/yDensity",
+      "raw": {
+        "bytes": {
+          "$bytes": "AEg="
+        },
+        "data": 72,
+        "type": "jpeg.jfif.yDensity"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/preview/ifd1/jpeg:app0:jfif:1",
+      "subject": "root"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_3cebba5dba569aeace039549a2a611fd8543b87484f661225b4893987d1f9697",
+      "key": "container:JFIF/thumbnail",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAA="
+        },
+        "data": {
+          "height": 0,
+          "width": 0
+        },
+        "type": "jpeg.jfif.thumbnail"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:exif:1/preview/ifd1/jpeg:app0:jfif:1",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "container",
+      "id": "entry_c964110993bb64910c09f23bde8a5dbe200504e75e0a4c8a3e4f32a0f85e0d84",
+      "key": "container:COM",
+      "raw": {
+        "bytes": {
+          "$bytes": "UHJpbWFyeSBDT00gY29tbWVudA=="
+        },
+        "data": "Primary COM comment",
+        "text": "Primary COM comment",
+        "type": "jpeg.comment"
+      },
+      "role": "metadata",
+      "scope": "jpeg:com:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Primary COM comment"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [
+        {
+          "code": "XML_NAMESPACE_UNDECLARED",
+          "message": "Namespace prefix \"x\" is not declared.",
+          "scope": "jpeg:app1:xmp:1",
+          "severity": "warning",
+          "subject": "root"
+        }
+      ],
+      "editable": false,
+      "family": "xmp",
+      "id": "entry_b5778730f2c89f5feabbba28b4a58ef66a80b9b777511219686a8aad2f942c08",
+      "key": "xmp:packet",
+      "raw": {
+        "bytes": {
+          "$bytes": "PHg6eG1wbWV0YT48cmRmOlJERj4="
+        },
+        "data": {
+          "variant": "standard"
+        },
+        "type": "xmp.packet"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp:1",
+      "subject": "root",
+      "value": null,
+      "valueState": "invalid"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [
+        {
+          "code": "IPTC_IIM_INVALID",
+          "message": "IPTC-IIM dataset data exceeds its limit or the input bounds.",
+          "scope": "jpeg:app13:photoshop:1/iptc/0",
+          "severity": "warning",
+          "subject": "root"
+        }
+      ],
+      "editable": false,
+      "family": "other",
+      "id": "entry_f8ff2029539989c18a0c3ec77e8ea87a52e02f531aa4b881fd39127db13f6d9a",
+      "key": "photoshop:0x0404",
+      "raw": {
+        "bytes": {
+          "$bytes": "HAJ4ABBB"
+        },
+        "data": {
+          "id": 1028,
+          "name": ""
+        },
+        "type": "photoshop.resource"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app13:photoshop:1",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [
+        {
+          "code": "XMP_EXTENDED_INVALID",
+          "message": "Extended XMP chunk is truncated.",
+          "scope": "jpeg:app1:xmp-extended:chunk:1",
+          "severity": "warning",
+          "subject": "root"
+        }
+      ],
+      "editable": false,
+      "family": "xmp",
+      "id": "entry_1cebdb6447fdf34ee8c7f8d7c7b7e6be6dd29256f1cba721914265166821609a",
+      "key": "xmp:extended",
+      "raw": {
+        "bytes": {
+          "$bytes": "aHR0cDovL25zLmFkb2JlLmNvbS94bXAvZXh0ZW5zaW9uLwBaWlpa"
+        },
+        "data": null,
+        "type": "xmp.extended"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp-extended:chunk:1",
+      "subject": "root",
+      "value": null,
+      "valueState": "invalid"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "icc",
+      "id": "entry_e36e33d840b3169789057318b7d54ede5024ec00e982e57bd9f99156e82d9876",
+      "key": "icc:profile",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAACTGxjbXMEQAAAbW50clJHQiBYWVogB+gAAQACAAMABAAFYWNzcE1TRlQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y1sY21zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALZGVzYwAAAQgAAAA2Y3BydAAAAUAAAABMd3RwdAAAAYwAAAAUY2hhZAAAAaAAAAAsclhZWgAAAcwAAAAUYlhZWgAAAeAAAAAUZ1hZWgAAAfQAAAAUclRSQwAAAggAAAAgZ1RSQwAAAggAAAAgYlRSQwAAAggAAAAgY2hybQAAAigAAAAkbWx1YwAAAAAAAAABAAAADGVuVVMAAAAaAAAAHABzAFIARwBCACAAYgB1AGkAbAB0AC0AaQBuAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAADAAAAAcAE4AbwAgAGMAbwBwAHkAcgBpAGcAaAB0ACwAIAB1AHMAZQAgAGYAcgBlAGUAbAB5WFlaIAAAAAAAAPbWAAEAAAAA0y1zZjMyAAAAAAABDEIAAAXe///zJQAAB5MAAP2Q///7of///aIAAAPcAADAblhZWiAAAAAAAABvoAAAOPUAAAOQWFlaIAAAAAAAACSfAAAPhAAAtsNYWVogAAAAAAAAYpcAALeHAAAY2XBhcmEAAAAAAAMAAAACZmYAAPKnAAANWQAAE9AAAApbY2hybQAAAAAAAwAAAACj1wAAVHsAAEzNAACZmgAAJmYAAA9c"
+        },
+        "data": {
+          "description": "sRGB built-in",
+          "descriptionLanguage": "en-US",
+          "header": {
+            "cmmType": "lcms",
+            "colorSpace": "RGB ",
+            "creator": "lcms",
+            "flags": 0,
+            "manufacturer": "",
+            "model": "",
+            "pcs": "XYZ ",
+            "platform": "MSFT",
+            "profileClass": "mntr",
+            "profileId": "00000000000000000000000000000000",
+            "profileSize": 588,
+            "renderingIntent": 0,
+            "signature": "acsp",
+            "versionMajor": 4,
+            "versionMinor": 64
+          },
+          "tags": [
+            {
+              "offset": 264,
+              "signature": "desc",
+              "size": 54
+            },
+            {
+              "offset": 320,
+              "signature": "cprt",
+              "size": 76
+            },
+            {
+              "offset": 396,
+              "signature": "wtpt",
+              "size": 20
+            },
+            {
+              "offset": 416,
+              "signature": "chad",
+              "size": 44
+            },
+            {
+              "offset": 460,
+              "signature": "rXYZ",
+              "size": 20
+            },
+            {
+              "offset": 480,
+              "signature": "bXYZ",
+              "size": 20
+            },
+            {
+              "offset": 500,
+              "signature": "gXYZ",
+              "size": 20
+            },
+            {
+              "offset": 520,
+              "signature": "rTRC",
+              "size": 32
+            },
+            {
+              "offset": 520,
+              "signature": "gTRC",
+              "size": 32
+            },
+            {
+              "offset": 520,
+              "signature": "bTRC",
+              "size": 32
+            },
+            {
+              "offset": 552,
+              "signature": "chrm",
+              "size": 36
+            }
+          ]
+        },
+        "type": "icc.profile"
+      },
+      "role": "interpretation",
+      "scope": "jpeg:app2:icc:1",
+      "subject": "root"
+    }
+  ],
+  "format": {
+    "id": "jpeg",
+    "mimeType": "image/jpeg",
+    "variant": "jpeg-1-baseline-8bit-huffman"
+  },
+  "proofs": [],
+  "resources": [
+    {
+      "byteLength": 697,
+      "id": "jpeg:app1:exif:1/preview/ifd1",
+      "kind": "preview",
+      "label": "EXIF IFD1 thumbnail",
+      "mediaType": "image/jpeg",
+      "preview": {
+        "$bytes": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAMABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDLsI1STYAg8vHAHJx1H+c10ttGrLGHLLH2Lt359fb19axLWILtIJwkQcDA6jPH0roNPCvNHFtCqyDO0n1P+Fd+LwUQxD0aS0P/2Q=="
+      },
+      "subject": "root"
+    }
+  ],
+  "subjects": [
+    {
+      "capabilities": {
+        "fields": {
+          "author": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "camera.make": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "camera.model": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "camera.serialNumber": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "camera.software": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "comment": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "copyright": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "date.created": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "date.modified": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "date.taken": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "description": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.aperture": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.contrast": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.digitalZoom": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.exposureProgram": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.flash": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.iso": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.isoSpeed": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.meteringMode": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.mode": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.recommendedExposureIndex": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.saturation": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.sceneCaptureType": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.sceneType": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.sensitivityType": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.sharpness": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.shutterSpeed": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.standardOutputSensitivity": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.whiteBalance": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.altitude": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.date": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.dateTime": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.latitude": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.longitude": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.time": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "lens.focalLength": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "lens.focalLength35mm": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "lens.make": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "lens.model": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "lens.serialNumber": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "technical.bitsPerChannel": {
+            "add": false,
+            "delete": false,
+            "edit": false,
+            "read": true,
+            "reason": "STRUCTURAL_READ_ONLY"
+          },
+          "technical.colorSpace": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "technical.orientation": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "technical.xResolution": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "technical.yResolution": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          }
+        },
+        "operations": {
+          "clean": true,
+          "edit": true
+        }
+      },
+      "fields": [
+        {
+          "disagreement": false,
+          "field": "gps.latitude",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_752501b4257b2d2ff7f9a41a9fecd730b7098f70ebb2719cb298b443b48fd969",
+                "entry_2d567be0e60f6c68f81535bbf377a716008c289e74c5a26e8d37e933a63ccafc"
+              ],
+              "id": "occ_ffa191dd22a4cbcaf97e3c15341710548db7b466c5608a4859872bdcf896a4a7",
+              "scope": "jpeg:app1:exif:1/gps",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "axis": "latitude",
+                "degrees": 48.8583,
+                "kind": "coordinate"
+              }
+            }
+          ],
+          "valueKind": "coordinate"
+        },
+        {
+          "disagreement": false,
+          "field": "gps.longitude",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_e02f864c63031b00c49b19cb6b13db26680fdc0e1afb666eec6ff72baced1dd7",
+                "entry_125e97c0d8af34d17c4515010901fb17105ca3ab4010782fe0d12edb1f7577a4"
+              ],
+              "id": "occ_774e3cf697dbe2c481c9437d3e6d1e266b61a274354c8a7799eb3c54083b2c26",
+              "scope": "jpeg:app1:exif:1/gps",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "axis": "longitude",
+                "degrees": 2.2944999999999998,
+                "kind": "coordinate"
+              }
+            }
+          ],
+          "valueKind": "coordinate"
+        },
+        {
+          "disagreement": false,
+          "field": "gps.altitude",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_78c61df4d516ce9c7f758617486bad213ab267186c225c6b18181d5c69ecbbe7",
+                "entry_02ea27e07c1395804cffc6c686989a363e546c76de266db5ece162ffcb9b143c"
+              ],
+              "id": "occ_227cc3914bd62c84f00d99fb1137963cd1495cd35a18086a73773a7f135bf8e9",
+              "scope": "jpeg:app1:exif:1/gps",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 2,
+                  "numerator": 71
+                },
+                "kind": "measure",
+                "unit": "m",
+                "value": 35.5
+              }
+            }
+          ],
+          "valueKind": "measure"
+        },
+        {
+          "disagreement": false,
+          "field": "gps.date",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_4aefd5858ac37ac781b781c6f88a30c41951873462b45dc00e530f723e0f71f1"
+              ],
+              "id": "occ_fa0c23d508b0c94fb3e4f46589213a1b8e50903a39e3500c3819789e04727a48",
+              "scope": "jpeg:app1:exif:1/gps",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "day": 26,
+                "includesDate": true,
+                "includesTime": false,
+                "kind": "temporal",
+                "month": 12,
+                "precision": "day",
+                "utcOffsetMinutes": 0,
+                "year": 2024,
+                "zone": "defined-utc"
+              }
+            }
+          ],
+          "valueKind": "temporal"
+        },
+        {
+          "disagreement": false,
+          "field": "gps.time",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_79d73c5bd180fdefaf57922fe42cb2dd6d85c29afc29896a401a89946ba32b85"
+              ],
+              "id": "occ_04e5ca425e8a659a9bdc92371a49124ec59451aa86c46ea07aabbeba31b1e77e",
+              "scope": "jpeg:app1:exif:1/gps",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "hour": 14,
+                "includesDate": false,
+                "includesTime": true,
+                "kind": "temporal",
+                "minute": 25,
+                "precision": "second",
+                "second": 51,
+                "utcOffsetMinutes": 0,
+                "zone": "defined-utc"
+              }
+            }
+          ],
+          "valueKind": "temporal"
+        },
+        {
+          "disagreement": false,
+          "field": "camera.make",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_8afe75e545f6be2285b631b7fc189fd42fe4a0c822cdcb3c3ac4746768da8a3b"
+              ],
+              "id": "occ_40931e52d84f664b4c8a5e9457dc23f9c2269a7d7679294e77a15e0cc3965e25",
+              "scope": "jpeg:app1:exif:1/ifd0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Library Camera Co."
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "camera.model",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_379f535b2fe1fb8d217d2b88aae4aa5112053c2edd83151563d8941c692f5253"
+              ],
+              "id": "occ_ea0e8d074020c0389457122d9f6e668d08dcbc72a247035b00b44757fefb4615",
+              "scope": "jpeg:app1:exif:1/ifd0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "LC-2000 Pro"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "camera.software",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_f8598962685b573285a7699f7bdc5db0b02b88d93c523a2335cba7556b09f4c0"
+              ],
+              "id": "occ_ad5aff8562c64eaaa1d555facbe54a562508910b70483014f6b49959b01bfe45",
+              "scope": "jpeg:app1:exif:1/ifd0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Fixture Tool 1.0"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "lens.model",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_d328ac6f28f8e62f5e1f2ed5698f4537375ab4a273aa6c17885038d5abded361"
+              ],
+              "id": "occ_1cfbf7bf0ac7023b7f23523e503a5dab8a4e514fcf6fc9d594d83140b7291a5d",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "LC 35mm f/2.8"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "lens.make",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_e810cc3defbdb0a962e3ca1c96c0c9cc1b170727affd5d15a50ec56b42988c92"
+              ],
+              "id": "occ_5aefbc3423e15fbcc68c22bd783ef858d482f01d4a6258da54a9b804e21144a7",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Lens Maker"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "camera.serialNumber",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_02c0d3e2387052b8536c3d662509d67083c837cbfbaa3d3d9637cf0a9a46f2d7"
+              ],
+              "id": "occ_178778ddf9f826e28e767f4461772263a029eff016123835dca9f0bab00ea41b",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "SN-0001"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.shutterSpeed",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_3de24c2f7bdae3f5abf846e09358ef6b33c206d9c9d1e917a576605ce0fd5d6d"
+              ],
+              "id": "occ_11ee1b446c8019b7f6feb96fb07c706ff7c90723e96efcd49b23726db2c28f7a",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 125,
+                  "numerator": 1
+                },
+                "kind": "measure",
+                "unit": "s",
+                "value": 0.008
+              }
+            }
+          ],
+          "valueKind": "measure"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.aperture",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_e3e7916c15f63fac3686fbec126234079ad9f77d2eb204e1161a2b3f5a7b76f3"
+              ],
+              "id": "occ_99bfcca7bc07525a3e61ecac8110f481d51d65e61b248b4e0c4be48be233e339",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 5,
+                  "numerator": 14
+                },
+                "kind": "measure",
+                "unit": "f-number",
+                "value": 2.8
+              }
+            }
+          ],
+          "valueKind": "measure"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.iso",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_e0d8b370d0147e60d0180ca7c1f090dd950025a7244e1d0669d4eddbd2592d0a"
+              ],
+              "id": "occ_1302c8f32980589fa15e78dcf74897291fe4bbec39b12ebdeb9f00d5b7b06a45",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 1,
+                  "numerator": 200
+                },
+                "kind": "measure",
+                "unit": "ISO",
+                "value": 200
+              }
+            }
+          ],
+          "valueKind": "measure"
+        },
+        {
+          "disagreement": false,
+          "field": "lens.focalLength",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_aac5fbfca8685b7e291895d0911b8e4753f9374493ae0087a5a3a798ac1444fd"
+              ],
+              "id": "occ_f6be972ac5266c206b86f1123bfdf49d8bcaa1a16604ef2572f5a5a6891b576e",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 1,
+                  "numerator": 35
+                },
+                "kind": "measure",
+                "unit": "mm",
+                "value": 35
+              }
+            }
+          ],
+          "valueKind": "measure"
+        },
+        {
+          "disagreement": false,
+          "field": "lens.focalLength35mm",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_500ac4c437fb3c3e211fea47dd4a518918e15cec074da9c767aa7d8cc8e4c407"
+              ],
+              "id": "occ_f4d38b4c36e35b21f5a251f3612e9533ecf94fa2400fa3615f9702be6f6ab3b4",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 1,
+                  "numerator": 52
+                },
+                "kind": "measure",
+                "unit": "mm",
+                "value": 52
+              }
+            }
+          ],
+          "valueKind": "measure"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.flash",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_60ec5c845492e02fc93b200cf00127d998c8ac72f934843c93927e9c218d6704"
+              ],
+              "id": "occ_cd15e1387d76208a97c2ec98f6df6a8a8561306d5322c41fddd7d8bda317c910",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "fired": true,
+                "kind": "flash",
+                "mode": "auto",
+                "redEye": false,
+                "returnDetected": true
+              }
+            }
+          ],
+          "valueKind": "flash"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.whiteBalance",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_8c9d83f0a9b09c171c6e7ef5bfc8b40c49c7ff0b973eddec081c8df4d023bccc"
+              ],
+              "id": "occ_a8aa61bca735359fa13ca9272d8dfa32ea78072dfa2ef77f099cb828ff9242a0",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "0",
+                "kind": "code",
+                "label": "Auto",
+                "scheme": "exif.whiteBalance"
+              }
+            }
+          ],
+          "valueKind": "code"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.meteringMode",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_bc73ef098d54e4911875f0fcad3fa8e1999d3ab8dc8bf3cbe3931413446280dd"
+              ],
+              "id": "occ_7887ca6bc7b738a253843df86ab9157cf5fcac840c573ba4fd41a484f44a52cd",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "5",
+                "kind": "code",
+                "label": "Pattern",
+                "scheme": "exif.meteringMode"
+              }
+            }
+          ],
+          "valueKind": "code"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.mode",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_21aef9612c02b591e4b3ffae8db8b2ff7ddc36cab90829507e8b4e8194a4ae58"
+              ],
+              "id": "occ_ca570b9f96da3ffb462c5393020e68c79ef91ec580804ecdfc3a3fff504b5689",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "1",
+                "kind": "code",
+                "label": "Manual",
+                "scheme": "exif.exposureMode"
+              }
+            }
+          ],
+          "valueKind": "code"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.digitalZoom",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_91dc6df5477fca441931eedc99c3bfc919ae9b69a629f1d40b3c9ff75ecc20cb"
+              ],
+              "id": "occ_7524eac694c2447fc4c36f02e70a653b686301fb69cce11ad98c85a9721a6b49",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 1,
+                  "numerator": 0
+                },
+                "kind": "measure",
+                "unit": "ratio",
+                "value": 0
+              }
+            }
+          ],
+          "valueKind": "measure"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.contrast",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_de68f5933bdb086570c2e23b3c6709f7313b5e01a00bba860f3373aa8a16777f"
+              ],
+              "id": "occ_c44a1c29cc6a3cbc8f04df08308bb99eaafd840bdfb12ab6301caa8c2b99556a",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "1",
+                "kind": "code",
+                "label": "Soft",
+                "scheme": "exif.contrast"
+              }
+            }
+          ],
+          "valueKind": "code"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.saturation",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_d2ea3f875454f47bb3b558ebfd11ee2a24b707ec9319ef1d87781b6e6c571abb"
+              ],
+              "id": "occ_3c77d1f48be1ef938a46307c997b770499dd0da6755b30aea180ff0700e9082c",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "2",
+                "kind": "code",
+                "label": "High",
+                "scheme": "exif.saturation"
+              }
+            }
+          ],
+          "valueKind": "code"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.sharpness",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_9373c052a36f6eaa8fae23116f8a406743cfc56aac48102181ae3090352a90de"
+              ],
+              "id": "occ_8ea046a92c11ce3b8d98e365720bd2cab238e5449fcc143932e02853ec666c35",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "1",
+                "kind": "code",
+                "label": "Soft",
+                "scheme": "exif.sharpness"
+              }
+            }
+          ],
+          "valueKind": "code"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.sceneType",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_b1524e5079a8ab83f0aba7fdd776aa7fe25daf0ff9a903f08ac4d6d7838215b7"
+              ],
+              "id": "occ_c3c57c552ca5eed5e7059205704502d4b8b13213cdf1d356c4ffe3af5a46b936",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "1",
+                "kind": "code",
+                "label": "Directly photographed",
+                "scheme": "exif.sceneType"
+              }
+            }
+          ],
+          "valueKind": "code"
+        },
+        {
+          "disagreement": false,
+          "field": "date.taken",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_62620713c37d6800387b3a609e3b5bb5dcd5c3e2b38c1e621a2c29d18dc14496",
+                "entry_7ebc8af667ebe86ef739a4ed01de012c52b6a78bd58b8784cac691f36d78bf16",
+                "entry_8f81b724ad6f0b946057c92a48ee691ca4eaa283e1563afff1c6552fbeea9eca"
+              ],
+              "id": "occ_3e0da8468991dbde8b2d74cabd2763dfa8e81314a49cffa947bf45224fb02740",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "day": 26,
+                "fractionalSecond": "0420",
+                "hour": 14,
+                "includesDate": true,
+                "includesTime": true,
+                "kind": "temporal",
+                "minute": 25,
+                "month": 12,
+                "precision": "subsecond",
+                "second": 51,
+                "utcOffsetMinutes": 60,
+                "year": 2024,
+                "zone": "stated"
+              }
+            }
+          ],
+          "valueKind": "temporal"
+        },
+        {
+          "disagreement": false,
+          "field": "date.created",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_35e27579930882f4a3d2a7a3d033f111f465bcecb33ec210e0b418138590d4dc",
+                "entry_5e41df347a3db81873c1af72bcc86e5ccd6e8bd745b0346566500b532595978b",
+                "entry_1c935eeed2c7f95883916f4ffdd72fdc8901508adce869e94c6c5279b8462942"
+              ],
+              "id": "occ_746fa4b0946aa9fa783a7d9b93823244248c46c308c250919acce893ce293f23",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "day": 26,
+                "fractionalSecond": "0520",
+                "hour": 14,
+                "includesDate": true,
+                "includesTime": true,
+                "kind": "temporal",
+                "minute": 25,
+                "month": 12,
+                "precision": "subsecond",
+                "second": 52,
+                "utcOffsetMinutes": 60,
+                "year": 2024,
+                "zone": "stated"
+              }
+            }
+          ],
+          "valueKind": "temporal"
+        },
+        {
+          "disagreement": false,
+          "field": "date.modified",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_94a1f6443254abad5c14a5f1666de6a017ed70049489974347efb34bc1a90cec",
+                "entry_11bd53296588625aeb1954df4cbb23f6f7d1b80692a11e52400171a14407e515",
+                "entry_83afce804bb978a32aa926dc7193fd0f1aff3e1291647323b9938500e3fe1d05"
+              ],
+              "id": "occ_1210d10b9ccd75a60065860c0547977ef7c1cd187b9c85180947539aa74c4a78",
+              "scope": "jpeg:app1:exif:1/ifd0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "day": 26,
+                "fractionalSecond": "0720",
+                "hour": 16,
+                "includesDate": true,
+                "includesTime": true,
+                "kind": "temporal",
+                "minute": 25,
+                "month": 12,
+                "precision": "subsecond",
+                "second": 51,
+                "utcOffsetMinutes": 60,
+                "year": 2024,
+                "zone": "stated"
+              }
+            }
+          ],
+          "valueKind": "temporal"
+        },
+        {
+          "disagreement": false,
+          "field": "description",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_76b034d75425c8758e57fa8d40caf433bebe24f6617bf8963fa2775f780dea6b"
+              ],
+              "id": "occ_9cc56ee6553ccb54ad6b618f3d7ce11238bcfe8cb30fc2bb09e8d9d01ed2aaed",
+              "scope": "jpeg:app1:exif:1/ifd0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "A synthetic verification image"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "author",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_4b6002ca47bd30cb490a4191df22b1662211fe534a8117424af9ce0196af1c80"
+              ],
+              "id": "occ_0269151900077f1ea69be5a99e65efb65d5b4c164e25d7b126bd3660ed660751",
+              "scope": "jpeg:app1:exif:1/ifd0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "items": [
+                  {
+                    "kind": "text",
+                    "text": "Fixture Author"
+                  }
+                ],
+                "kind": "text-list"
+              }
+            }
+          ],
+          "valueKind": "text-list"
+        },
+        {
+          "disagreement": false,
+          "field": "copyright",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_45012884159642812429b14fb2e15a24c1834b0b879195241d0e35fe7e66ac45"
+              ],
+              "id": "occ_bd0c7223716be951a1ee19ce5212810f1d87943553aa7d27c2c7ec91a7e83707",
+              "scope": "jpeg:app1:exif:1/ifd0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Copyright 2024 Library Test"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": true,
+          "field": "comment",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_b2bdef3033a242a0b4337c6dc5003c0c769941c8b5e1856827bcfd47eb66729e"
+              ],
+              "id": "occ_83d4b480e456178026353e654a116a5b8551052a0c2ef27a2e7c7b99c6a06087",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Rich synthetic comment"
+              }
+            },
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_c964110993bb64910c09f23bde8a5dbe200504e75e0a4c8a3e4f32a0f85e0d84"
+              ],
+              "id": "occ_6f59cf5e6dbc98f12a73abd2fa76a09d6753a6681d8a4880ff7439437745279d",
+              "scope": "jpeg:com:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Primary COM comment"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "technical.colorSpace",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_f27acf92699bccf4c613e5d77c0d4dcd562acd8b36b00047d755346f327fbec5"
+              ],
+              "id": "occ_eadaaa7e9169515527f16b53b912707ba044e129b98761de884b4f82ccb05479",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "1",
+                "kind": "code",
+                "label": "sRGB",
+                "scheme": "exif.colorSpace"
+              }
+            }
+          ],
+          "valueKind": "code"
+        },
+        {
+          "disagreement": false,
+          "field": "technical.orientation",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_d2a53088f0189d98fe94a8478c471065c6563defad0c72a2b8516947393e918b"
+              ],
+              "id": "occ_302691fe7b281ed6460353ceecb7aa35261c2dae6f58f7b0af4ddd424caee10d",
+              "scope": "jpeg:app1:exif:1/ifd0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "6",
+                "kind": "code",
+                "label": "Rotate 90 CW",
+                "scheme": "exif.orientation"
+              }
+            }
+          ],
+          "valueKind": "code"
+        },
+        {
+          "disagreement": false,
+          "field": "technical.bitsPerChannel",
+          "occurrences": [
+            {
+              "deletable": false,
+              "editable": false,
+              "entries": [
+                "entry_fc1aa57049af55a835cea5e3024a85988be1d7df2be039ad7693bc7a23bc7f57"
+              ],
+              "id": "occ_82595306dfeb8ad67fde0f8b1159dbdbb09e25f8f2dd3e2b6f8bc5e7072fc5fd",
+              "scope": "jpeg:sof:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "integer-list",
+                "values": [8, 8, 8]
+              }
+            },
+            {
+              "deletable": false,
+              "editable": false,
+              "entries": [
+                "entry_82a5f9de419d7881ed0795081689136c91686d85db5bd6c4c949a45b825b1662"
+              ],
+              "id": "occ_0410310f90482256aaa8a807bd39f056a720a0ab5f7d08c2ca2927166068412e",
+              "scope": "jpeg:app1:exif:1/preview/ifd1/jpeg:sof:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "integer-list",
+                "values": [8, 8, 8]
+              }
+            }
+          ],
+          "valueKind": "integer-list"
+        },
+        {
+          "disagreement": false,
+          "field": "technical.xResolution",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_51584c7c709b0bdf4e17ef9cd0ea77b2bba1b5aa2053dcda4621786975907fd0",
+                "entry_7ecb01839136abe79b3211b6124c1cf84936d226533177abba1c199a5cc4d4df"
+              ],
+              "id": "occ_1f905bb75387455cf06600e19af5937c1a5f47865962de1a031c06219b1a7455",
+              "scope": "jpeg:app1:exif:1/ifd0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 1,
+                  "numerator": 300
+                },
+                "kind": "measure",
+                "unit": "px/in",
+                "value": 300
+              }
+            }
+          ],
+          "valueKind": "measure"
+        },
+        {
+          "disagreement": false,
+          "field": "technical.yResolution",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_7068f0ec5f287e6be8163309062e415d7d10653fab0d7bc018c225380a8012e8",
+                "entry_7ecb01839136abe79b3211b6124c1cf84936d226533177abba1c199a5cc4d4df"
+              ],
+              "id": "occ_83d8515097dede32f0601411635fe20ae4eb96891617e715e4a43fc209b2bd1b",
+              "scope": "jpeg:app1:exif:1/ifd0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "exact": {
+                  "denominator": 1,
+                  "numerator": 300
+                },
+                "kind": "measure",
+                "unit": "px/in",
+                "value": 300
+              }
+            }
+          ],
+          "valueKind": "measure"
+        },
+        {
+          "disagreement": false,
+          "field": "lens.serialNumber",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_bb65d0ba28b01992b6b7167942b43018abab1ed45dab591193d7cf34593a2527"
+              ],
+              "id": "occ_dd5f6d96a6486f6eb93c52761b29e91c60257156a9971a3d5f6b77a1af46483e",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "LS-0002"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.exposureProgram",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_4a855136dfcb010929cd68e48ff17fe93d7e343bad4e1363cf267442d1a6b207"
+              ],
+              "id": "occ_c8d4f319be6cd36c509eca534fcb23c0e0433ea084f2140f3b63aa3788a8885f",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "3",
+                "kind": "code",
+                "label": "Aperture priority",
+                "scheme": "exif.exposureProgram"
+              }
+            }
+          ],
+          "valueKind": "code"
+        },
+        {
+          "disagreement": false,
+          "field": "exposure.sceneCaptureType",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_fde630658cf877c50f5b6f3bc8f98880c3df29c9e37ac4624e8da3c6ab561fc3"
+              ],
+              "id": "occ_d4fd333422e6890e941bec0f1fd13fc9f2df1aeb29274385b6b8e399dd2f1205",
+              "scope": "jpeg:app1:exif:1/exif",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "code": "2",
+                "kind": "code",
+                "label": "Portrait",
+                "scheme": "exif.sceneCaptureType"
+              }
+            }
+          ],
+          "valueKind": "code"
+        }
+      ],
+      "format": {
+        "id": "jpeg",
+        "mimeType": "image/jpeg",
+        "variant": "jpeg-1-baseline-8bit-huffman"
+      },
+      "id": "root",
+      "kind": "root",
+      "label": "JPEG image"
+    }
+  ]
+}

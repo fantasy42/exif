@@ -31,6 +31,9 @@ test('every fixture has a complete record and matches its deterministic source',
     'jpeg-camera-canon-eos-600d',
     'jpeg-phone-iphone-7-plus',
     'jpeg-imagemagick-photo',
+    'jpeg-carriers-comprehensive',
+    'jpeg-malformed-exif-family',
+    'jpeg-malformed-optional-families',
   ]);
 });
 

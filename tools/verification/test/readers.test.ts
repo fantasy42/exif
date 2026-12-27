@@ -33,7 +33,7 @@ function fixturePath(id: string): string {
 describe('fixture ledger loading', () => {
   test('loads all committed and generated fixtures without ledger errors', () => {
     expect(loaded.errors).toEqual([]);
-    expect(loaded.fixtures).toHaveLength(13);
+    expect(loaded.fixtures).toHaveLength(16);
     expect(loaded.fixtures.filter((fixture) => fixture.filePath).length).toBe(
       11
     );

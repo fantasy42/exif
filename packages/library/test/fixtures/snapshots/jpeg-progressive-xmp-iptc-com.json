@@ -1,0 +1,1311 @@
+{
+  "capabilities": {
+    "fields": {
+      "author": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "camera.make": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "camera.model": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "camera.serialNumber": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "camera.software": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "comment": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "copyright": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "date.created": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "date.modified": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "date.taken": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "description": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.aperture": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.contrast": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.digitalZoom": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.exposureProgram": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.flash": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.iso": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.isoSpeed": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.meteringMode": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.mode": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.recommendedExposureIndex": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.saturation": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.sceneCaptureType": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.sceneType": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.sensitivityType": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.sharpness": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.shutterSpeed": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.standardOutputSensitivity": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "exposure.whiteBalance": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.altitude": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.date": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.dateTime": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.latitude": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.longitude": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "gps.time": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "lens.focalLength": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "lens.focalLength35mm": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "lens.make": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "lens.model": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "lens.serialNumber": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "technical.bitsPerChannel": {
+        "add": false,
+        "delete": false,
+        "edit": false,
+        "read": true,
+        "reason": "STRUCTURAL_READ_ONLY"
+      },
+      "technical.colorSpace": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "technical.orientation": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "technical.xResolution": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      },
+      "technical.yResolution": {
+        "add": true,
+        "delete": true,
+        "edit": true,
+        "read": true
+      }
+    },
+    "operations": {
+      "clean": true,
+      "edit": true
+    }
+  },
+  "diagnostics": [],
+  "entries": [
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "container",
+      "id": "entry_6ad3afedbe86421bdd9bed4188a7cac650e563d6e73f9d704e88905323219d1e",
+      "key": "container:SOF2/precision",
+      "raw": {
+        "bytes": {
+          "$bytes": "CAAwAEADASIAAhEBAxEB"
+        },
+        "data": {
+          "componentCount": 3,
+          "height": 48,
+          "marker": 194,
+          "precision": 8,
+          "variant": "progressive",
+          "width": 64
+        },
+        "type": "jpeg.sof.precision"
+      },
+      "role": "structure",
+      "scope": "jpeg:sof:1",
+      "subject": "root",
+      "value": {
+        "kind": "integer-list",
+        "values": [8, 8, 8]
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "other",
+      "id": "entry_f8ff2029539989c18a0c3ec77e8ea87a52e02f531aa4b881fd39127db13f6d9a",
+      "key": "photoshop:0x0404",
+      "raw": {
+        "bytes": {
+          "$bytes": "HAJQABJQcm9ncmVzc2l2ZSBBdXRob3IcAnQAG0NvcHlyaWdodCAyMDI0IExpYnJhcnkgVGVzdBwCeAAiUHJvZ3Jlc3NpdmUgc3ludGhldGljIElQVEMgY2FwdGlvbhwCAAACAAQ="
+        },
+        "data": {
+          "id": 1028,
+          "name": ""
+        },
+        "type": "photoshop.resource"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app13:photoshop:1",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "iptc",
+      "id": "entry_1daa4366e20fce4d57a26454b79124bac6959d3b02ee68511aebcebbd2bd4a6f",
+      "key": "iptc:2:80",
+      "raw": {
+        "bytes": {
+          "$bytes": "UHJvZ3Jlc3NpdmUgQXV0aG9y"
+        },
+        "data": {
+          "dataset": 80,
+          "record": 2
+        },
+        "type": "iptc.dataset"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app13:photoshop:1/iptc/0",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Progressive Author"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "iptc",
+      "id": "entry_2c05a4f88f629b6c999460f10c50459e7b636f8382235279b78af503aed7e433",
+      "key": "iptc:2:116",
+      "raw": {
+        "bytes": {
+          "$bytes": "Q29weXJpZ2h0IDIwMjQgTGlicmFyeSBUZXN0"
+        },
+        "data": {
+          "dataset": 116,
+          "record": 2
+        },
+        "type": "iptc.dataset"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app13:photoshop:1/iptc/0",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Copyright 2024 Library Test"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "iptc",
+      "id": "entry_17411054b6eb57c2ae2460267d54995752bdb5759447af898767f31b7fc5aca3",
+      "key": "iptc:2:120",
+      "raw": {
+        "bytes": {
+          "$bytes": "UHJvZ3Jlc3NpdmUgc3ludGhldGljIElQVEMgY2FwdGlvbg=="
+        },
+        "data": {
+          "dataset": 120,
+          "record": 2
+        },
+        "type": "iptc.dataset"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app13:photoshop:1/iptc/0",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Progressive synthetic IPTC caption"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": false,
+      "diagnostics": [],
+      "editable": false,
+      "family": "iptc",
+      "id": "entry_b1fc3aa8e60744659fcc1cee760e83b17c7a0560b8f462ba1ed65f8a1e3956e5",
+      "key": "iptc:2:0",
+      "raw": {
+        "bytes": {
+          "$bytes": "AAQ="
+        },
+        "data": {
+          "dataset": 0,
+          "record": 2
+        },
+        "type": "iptc.dataset"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app13:photoshop:1/iptc/0",
+      "subject": "root"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "xmp",
+      "id": "entry_344f0895c7824aa5694bd22a8b29f616c8b99b635473b95bd730b1981cd275e7",
+      "key": "xmp:http://purl.org/dc/elements/1.1/|creator[0]",
+      "raw": {
+        "data": "Progressive Author",
+        "text": "Progressive Author",
+        "type": "xmp.simple"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Progressive Author"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "xmp",
+      "id": "entry_3fbba5491f2a45c94b80bae001b696f62b9a8c048b353c3284470b5cb7ee0508",
+      "key": "xmp:http://purl.org/dc/elements/1.1/|description[0]",
+      "raw": {
+        "data": {
+          "lang": "x-default",
+          "text": "Progressive synthetic description"
+        },
+        "text": "Progressive synthetic description",
+        "type": "xmp.simple"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "lang": "x-default",
+        "text": "Progressive synthetic description"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "xmp",
+      "id": "entry_50a284295c7bd05b011303a70f2947671e5861e7e335dcc0c66befb86fc83f81",
+      "key": "xmp:http://purl.org/dc/elements/1.1/|rights[0]",
+      "raw": {
+        "data": {
+          "lang": "x-default",
+          "text": "Copyright 2024 Library Test"
+        },
+        "text": "Copyright 2024 Library Test",
+        "type": "xmp.simple"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "lang": "x-default",
+        "text": "Copyright 2024 Library Test"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "xmp",
+      "id": "entry_00323d5ddafab22441c17b9fa24c7e966dd757958ea7fd884a1f56b2afa72453",
+      "key": "xmp:http://ns.adobe.com/exif/1.0/|UserComment[0]",
+      "raw": {
+        "data": {
+          "lang": "x-default",
+          "text": "Progressive XMP comment"
+        },
+        "text": "Progressive XMP comment",
+        "type": "xmp.simple"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "lang": "x-default",
+        "text": "Progressive XMP comment"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "xmp",
+      "id": "entry_6f3f41d8dbcc50ddd7d0b399990409c0b6e730a43a4c0fb7768337bd191c82fb",
+      "key": "xmp:http://ns.adobe.com/tiff/1.0/|Make",
+      "raw": {
+        "data": "Progressive Camera Co.",
+        "text": "Progressive Camera Co.",
+        "type": "xmp.simple"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Progressive Camera Co."
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "xmp",
+      "id": "entry_342a01adc0be1b50c272fc365818cf6fa13da831c9eb96ddd5c90a502aa83338",
+      "key": "xmp:http://ns.adobe.com/tiff/1.0/|Model",
+      "raw": {
+        "data": "PC-300",
+        "text": "PC-300",
+        "type": "xmp.simple"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "PC-300"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "xmp",
+      "id": "entry_1a56f06228664bf1abf6634a3bbb7ab28c11991cca90bee3ff1db53ed7669ced",
+      "key": "xmp:http://ns.adobe.com/xap/1.0/|CreateDate",
+      "raw": {
+        "data": "2024-12-26T14:25:52+01:00",
+        "text": "2024-12-26T14:25:52+01:00",
+        "type": "xmp.simple"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "2024-12-26T14:25:52+01:00"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "xmp",
+      "id": "entry_88735da9c96e7fbb625d398a602fe23eb588aaa59b4cca99ab9e37e5e33a1c53",
+      "key": "xmp:http://ns.adobe.com/xap/1.0/|CreatorTool",
+      "raw": {
+        "data": "Progressive XMP Tool",
+        "text": "Progressive XMP Tool",
+        "type": "xmp.simple"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Progressive XMP Tool"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "xmp",
+      "id": "entry_f0cd5bfebaf4eebf652bc53c5d7a0e1a7f2dec6da39f6e890019959af18ac345",
+      "key": "xmp:http://ns.adobe.com/xap/1.0/|ModifyDate",
+      "raw": {
+        "data": "2024-12-26T16:25:51+01:00",
+        "text": "2024-12-26T16:25:51+01:00",
+        "type": "xmp.simple"
+      },
+      "role": "metadata",
+      "scope": "jpeg:app1:xmp:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "2024-12-26T16:25:51+01:00"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "container",
+      "id": "entry_c964110993bb64910c09f23bde8a5dbe200504e75e0a4c8a3e4f32a0f85e0d84",
+      "key": "container:COM",
+      "raw": {
+        "bytes": {
+          "$bytes": "UHJvZ3Jlc3NpdmUgQ09NIGNvbW1lbnQ="
+        },
+        "data": "Progressive COM comment",
+        "text": "Progressive COM comment",
+        "type": "jpeg.comment"
+      },
+      "role": "metadata",
+      "scope": "jpeg:com:1",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Progressive COM comment"
+      },
+      "valueState": "known"
+    },
+    {
+      "deletable": true,
+      "diagnostics": [],
+      "editable": true,
+      "family": "container",
+      "id": "entry_eaba811207eafa7412d6e5993cb1e036f2eac390817de934bbe5d6bfb828f415",
+      "key": "container:COM",
+      "raw": {
+        "bytes": {
+          "$bytes": "U2Vjb25kIENPTSBzZWdtZW50"
+        },
+        "data": "Second COM segment",
+        "text": "Second COM segment",
+        "type": "jpeg.comment"
+      },
+      "role": "metadata",
+      "scope": "jpeg:com:2",
+      "subject": "root",
+      "value": {
+        "kind": "text",
+        "text": "Second COM segment"
+      },
+      "valueState": "known"
+    }
+  ],
+  "format": {
+    "id": "jpeg",
+    "mimeType": "image/jpeg",
+    "variant": "jpeg-1-progressive-8bit-huffman"
+  },
+  "proofs": [],
+  "resources": [],
+  "subjects": [
+    {
+      "capabilities": {
+        "fields": {
+          "author": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "camera.make": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "camera.model": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "camera.serialNumber": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "camera.software": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "comment": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "copyright": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "date.created": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "date.modified": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "date.taken": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "description": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.aperture": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.contrast": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.digitalZoom": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.exposureProgram": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.flash": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.iso": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.isoSpeed": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.meteringMode": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.mode": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.recommendedExposureIndex": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.saturation": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.sceneCaptureType": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.sceneType": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.sensitivityType": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.sharpness": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.shutterSpeed": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.standardOutputSensitivity": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "exposure.whiteBalance": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.altitude": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.date": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.dateTime": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.latitude": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.longitude": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "gps.time": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "lens.focalLength": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "lens.focalLength35mm": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "lens.make": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "lens.model": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "lens.serialNumber": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "technical.bitsPerChannel": {
+            "add": false,
+            "delete": false,
+            "edit": false,
+            "read": true,
+            "reason": "STRUCTURAL_READ_ONLY"
+          },
+          "technical.colorSpace": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "technical.orientation": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "technical.xResolution": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          },
+          "technical.yResolution": {
+            "add": true,
+            "delete": true,
+            "edit": true,
+            "read": true
+          }
+        },
+        "operations": {
+          "clean": true,
+          "edit": true
+        }
+      },
+      "fields": [
+        {
+          "disagreement": false,
+          "field": "camera.make",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_6f3f41d8dbcc50ddd7d0b399990409c0b6e730a43a4c0fb7768337bd191c82fb"
+              ],
+              "id": "occ_a8f93e5b58e8fb7332bd8fe2e6ad217c2d4565cbd637b3bd93e2642f3d3666ee",
+              "scope": "jpeg:app1:xmp:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Progressive Camera Co."
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "camera.model",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_342a01adc0be1b50c272fc365818cf6fa13da831c9eb96ddd5c90a502aa83338"
+              ],
+              "id": "occ_afb83e47226e3e1ead4c4545f7d5b1e7457498983b500c19e1c61b4339fdb727",
+              "scope": "jpeg:app1:xmp:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "PC-300"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "camera.software",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_88735da9c96e7fbb625d398a602fe23eb588aaa59b4cca99ab9e37e5e33a1c53"
+              ],
+              "id": "occ_793a030232236ddb6467cb2a8d4ddfb934fc47d6b37963b0079c8b7e08da052e",
+              "scope": "jpeg:app1:xmp:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Progressive XMP Tool"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "date.created",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_1a56f06228664bf1abf6634a3bbb7ab28c11991cca90bee3ff1db53ed7669ced"
+              ],
+              "id": "occ_610fb9586b362726842636fb8c8e82f5feda12155356a5a7f3a70d9424271e0b",
+              "scope": "jpeg:app1:xmp:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "day": 26,
+                "hour": 14,
+                "includesDate": true,
+                "includesTime": true,
+                "kind": "temporal",
+                "minute": 25,
+                "month": 12,
+                "precision": "second",
+                "second": 52,
+                "utcOffsetMinutes": 60,
+                "year": 2024,
+                "zone": "stated"
+              }
+            }
+          ],
+          "valueKind": "temporal"
+        },
+        {
+          "disagreement": false,
+          "field": "date.modified",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_f0cd5bfebaf4eebf652bc53c5d7a0e1a7f2dec6da39f6e890019959af18ac345"
+              ],
+              "id": "occ_8a3f3dc2fca0d260b67e2e2ed279e590042bcce3a917916ed3410fbfb7cf91dc",
+              "scope": "jpeg:app1:xmp:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "day": 26,
+                "hour": 16,
+                "includesDate": true,
+                "includesTime": true,
+                "kind": "temporal",
+                "minute": 25,
+                "month": 12,
+                "precision": "second",
+                "second": 51,
+                "utcOffsetMinutes": 60,
+                "year": 2024,
+                "zone": "stated"
+              }
+            }
+          ],
+          "valueKind": "temporal"
+        },
+        {
+          "disagreement": true,
+          "field": "description",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_17411054b6eb57c2ae2460267d54995752bdb5759447af898767f31b7fc5aca3"
+              ],
+              "id": "occ_8eb8d63e0d5441ce41a0e0a3b542b9031e6a6d93c53c3f5eef49065dabadedfc",
+              "scope": "jpeg:app13:photoshop:1/iptc/0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Progressive synthetic IPTC caption"
+              }
+            },
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_3fbba5491f2a45c94b80bae001b696f62b9a8c048b353c3284470b5cb7ee0508"
+              ],
+              "id": "occ_5c536db812c5b5d93bc20fc53b3a4c118dc6497a1186ba465dd5d382df1ac664",
+              "scope": "jpeg:app1:xmp:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "lang": "x-default",
+                "text": "Progressive synthetic description"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "author",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_1daa4366e20fce4d57a26454b79124bac6959d3b02ee68511aebcebbd2bd4a6f"
+              ],
+              "id": "occ_37849dc7808e6fdc93cb409b609072e46329c3bf21819fa7d991ccedecdca260",
+              "scope": "jpeg:app13:photoshop:1/iptc/0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "items": [
+                  {
+                    "kind": "text",
+                    "text": "Progressive Author"
+                  }
+                ],
+                "kind": "text-list"
+              }
+            },
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_344f0895c7824aa5694bd22a8b29f616c8b99b635473b95bd730b1981cd275e7"
+              ],
+              "id": "occ_642136a5bac4905964e30cf56444273275f29daaaf0a36d6f7278c4fbf907769",
+              "scope": "jpeg:app1:xmp:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "items": [
+                  {
+                    "kind": "text",
+                    "text": "Progressive Author"
+                  }
+                ],
+                "kind": "text-list"
+              }
+            }
+          ],
+          "valueKind": "text-list"
+        },
+        {
+          "disagreement": true,
+          "field": "copyright",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_2c05a4f88f629b6c999460f10c50459e7b636f8382235279b78af503aed7e433"
+              ],
+              "id": "occ_81a528492e70dc01426496e3e9294cd2d066ce0b492f16ccd1b24e791769e2c1",
+              "scope": "jpeg:app13:photoshop:1/iptc/0",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Copyright 2024 Library Test"
+              }
+            },
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_50a284295c7bd05b011303a70f2947671e5861e7e335dcc0c66befb86fc83f81"
+              ],
+              "id": "occ_09bd9898bf28304695e7b7c6bb60f8b7fd85657095324c197c545be8c20f54a2",
+              "scope": "jpeg:app1:xmp:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "lang": "x-default",
+                "text": "Copyright 2024 Library Test"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": true,
+          "field": "comment",
+          "occurrences": [
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_00323d5ddafab22441c17b9fa24c7e966dd757958ea7fd884a1f56b2afa72453"
+              ],
+              "id": "occ_4021cd7be8338376d6ea81a8cdb0399201193b5e3721f49cdd15049b4f90f317",
+              "scope": "jpeg:app1:xmp:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "lang": "x-default",
+                "text": "Progressive XMP comment"
+              }
+            },
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_c964110993bb64910c09f23bde8a5dbe200504e75e0a4c8a3e4f32a0f85e0d84"
+              ],
+              "id": "occ_6f59cf5e6dbc98f12a73abd2fa76a09d6753a6681d8a4880ff7439437745279d",
+              "scope": "jpeg:com:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Progressive COM comment"
+              }
+            },
+            {
+              "deletable": true,
+              "editable": true,
+              "entries": [
+                "entry_eaba811207eafa7412d6e5993cb1e036f2eac390817de934bbe5d6bfb828f415"
+              ],
+              "id": "occ_68810106c657ffbecaeb502d7fd240f51e521997250fef2a325b413b44071c5b",
+              "scope": "jpeg:com:2",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "text",
+                "text": "Second COM segment"
+              }
+            }
+          ],
+          "valueKind": "text"
+        },
+        {
+          "disagreement": false,
+          "field": "technical.bitsPerChannel",
+          "occurrences": [
+            {
+              "deletable": false,
+              "editable": false,
+              "entries": [
+                "entry_6ad3afedbe86421bdd9bed4188a7cac650e563d6e73f9d704e88905323219d1e"
+              ],
+              "id": "occ_82595306dfeb8ad67fde0f8b1159dbdbb09e25f8f2dd3e2b6f8bc5e7072fc5fd",
+              "scope": "jpeg:sof:1",
+              "state": "known",
+              "subject": "root",
+              "value": {
+                "kind": "integer-list",
+                "values": [8, 8, 8]
+              }
+            }
+          ],
+          "valueKind": "integer-list"
+        }
+      ],
+      "format": {
+        "id": "jpeg",
+        "mimeType": "image/jpeg",
+        "variant": "jpeg-1-progressive-8bit-huffman"
+      },
+      "id": "root",
+      "kind": "root",
+      "label": "JPEG image"
+    }
+  ]
+}

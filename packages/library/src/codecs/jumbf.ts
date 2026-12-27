@@ -64,7 +64,7 @@ function parseDescription(payload: Uint8Array): Result<JumbfDescription> {
   let label: string | undefined;
   let id: number | undefined;
   let signature: Uint8Array | undefined;
-  if ((toggles & 0x01) !== 0) {
+  if ((toggles & 0x02) !== 0) {
     const terminator = payload.indexOf(0, cursor);
     if (terminator === -1) {
       return errorResult('JUMBF_INVALID', 'JUMBF label is not NUL-terminated.');
@@ -79,7 +79,7 @@ function parseDescription(payload: Uint8Array): Result<JumbfDescription> {
     label = decoded;
     cursor = terminator + 1;
   }
-  if ((toggles & 0x02) !== 0) {
+  if ((toggles & 0x04) !== 0) {
     if (cursor + 4 > payload.byteLength) {
       return errorResult('JUMBF_INVALID', 'JUMBF id field is truncated.');
     }
@@ -90,7 +90,7 @@ function parseDescription(payload: Uint8Array): Result<JumbfDescription> {
       payload[cursor + 3]!;
     cursor += 4;
   }
-  if ((toggles & 0x04) !== 0) {
+  if ((toggles & 0x08) !== 0) {
     if (cursor + 32 > payload.byteLength) {
       return errorResult(
         'JUMBF_INVALID',
@@ -99,9 +99,7 @@ function parseDescription(payload: Uint8Array): Result<JumbfDescription> {
     }
     signature = payload.slice(cursor, cursor + 32);
   }
-  if ((toggles & 0x08) !== 0) {
-    // Private extension data remains part of the opaque payload.
-  }
+  // Private extension data remains part of the opaque payload.
   return ok({
     uuid,
     uuidBytes: uuidBytes.slice(),

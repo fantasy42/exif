@@ -1,0 +1,562 @@
+import type {Inspection, Result} from '../../src/core/model.ts';
+
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {describe, expect, test} from 'vite-plus/test';
+
+import {parseJpeg, spliceJpeg} from '../../src/codecs/jpeg.ts';
+import {buildTiff, encodeTiffAscii} from '../../src/codecs/exif-tiff.ts';
+import {buildXmpPacket} from '../../src/codecs/xmp.ts';
+import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
+import {sha256Hex} from '../../src/core/sha256.ts';
+import {inspect, planClean, planEdit} from '../../src/index.ts';
+import {inspectJpeg} from '../../src/formats/jpeg-inspect.ts';
+import {BASELINE_IMAGE_FIELD_IDS} from '../../src/core/registry.ts';
+import {FIXTURE_GENERATORS} from '../fixtures/generators.ts';
+import ledgerData from '../fixtures/ledger.json' with {type: 'json'};
+import {
+  readFixtureFiles,
+  verifyFixtureLedger,
+} from '../support/fixture-ledger.ts';
+import type {FixtureLedger} from '../support/fixture-ledger.ts';
+import {serializeInspectionSnapshot} from '../support/inspection-snapshot.ts';
+
+const FIXTURE_DIRECTORY = join(import.meta.dirname, '..', 'fixtures');
+const SNAPSHOT_DIRECTORY = join(FIXTURE_DIRECTORY, 'snapshots');
+const LEDGER = ledgerData as FixtureLedger;
+const FILES = readFixtureFiles(FIXTURE_DIRECTORY);
+const SNAPSHOT_IDS = [
+  'jpeg-baseline-plain',
+  'jpeg-baseline-exif-rich',
+  'jpeg-progressive-xmp-iptc-com',
+  'jpeg-baseline-conflicting-copies',
+  'jpeg-camera-canon-eos-600d',
+  'jpeg-phone-iphone-7-plus',
+  'jpeg-imagemagick-photo',
+  'jpeg-trailing-residue',
+  'jpeg-carriers-comprehensive',
+  'jpeg-malformed-exif-family',
+  'jpeg-malformed-optional-families',
+] as const;
+
+const XMP_HEADER = new TextEncoder().encode('http://ns.adobe.com/xap/1.0/\0');
+
+function concat(parts: ReadonlyArray<Uint8Array>): Uint8Array {
+  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  const output = new Uint8Array(total);
+  let cursor = 0;
+  for (const part of parts) {
+    output.set(part, cursor);
+    cursor += part.byteLength;
+  }
+  return output;
+}
+
+type XmpSegmentContent =
+  | {kind: 'simple'; text: string}
+  | {kind: 'alt'; items: Array<{text: string; lang?: string}>};
+
+function xmpSegment(
+  prefix: string,
+  namespaceUri: string,
+  localName: string,
+  content: XmpSegmentContent
+): Uint8Array {
+  const packet = buildXmpPacket([
+    content.kind === 'simple'
+      ? {
+          prefix,
+          namespaceUri,
+          localName,
+          kind: content.kind,
+          text: content.text,
+        }
+      : {
+          prefix,
+          namespaceUri,
+          localName,
+          kind: content.kind,
+          items: content.items,
+        },
+  ]);
+  if (!packet.ok) {
+    throw new Error(packet.error.message);
+  }
+  return concat([XMP_HEADER, packet.value]);
+}
+
+function isXmpExtendedScope(scope: string | undefined): boolean {
+  return scope?.includes('xmp-extended:') ?? false;
+}
+
+function jpegWithSegments(
+  segments: ReadonlyArray<{marker: number; payload: Uint8Array}>
+): Uint8Array {
+  const base = fixtureBytes('jpeg-baseline-plain');
+  const parsed = parseJpeg(base);
+  if (!parsed.ok) {
+    throw new Error(parsed.error.message);
+  }
+  const sosIndex = parsed.value.markers.findIndex(
+    (marker) => marker.marker === 0xda
+  );
+  const spliced = spliceJpeg(
+    base,
+    segments.map((segment) => ({
+      op: 'insert' as const,
+      beforeIndex: sosIndex,
+      marker: segment.marker,
+      payload: segment.payload,
+    }))
+  );
+  if (!spliced.ok) {
+    throw new Error(spliced.error.message);
+  }
+  return spliced.value;
+}
+
+function fixtureBytes(id: string): Uint8Array {
+  const record = LEDGER.fixtures.find((candidate) => candidate.id === id);
+  if (!record) {
+    throw new Error(`Fixture ${id} is missing from the ledger.`);
+  }
+  if (record.generator !== undefined) {
+    const generator = FIXTURE_GENERATORS[record.generator];
+    if (!generator) {
+      throw new Error(`Fixture ${id} has no generator ${record.generator}.`);
+    }
+    return generator();
+  }
+  if (record.path === undefined) {
+    throw new Error(`Fixture ${id} has no source.`);
+  }
+  const bytes = FILES[record.path];
+  if (!bytes) {
+    throw new Error(`Fixture ${id} has no file ${record.path}.`);
+  }
+  return bytes;
+}
+
+function inspectFixture(id: string): Result<Inspection> {
+  return inspectJpeg(fixtureBytes(id));
+}
+
+function fieldView(inspection: Inspection, field: string) {
+  return inspection.subjects[0]?.fields.find(
+    (candidate) => candidate.field === field
+  );
+}
+
+describe('JPEG inspection', () => {
+  test('every fixture record verifies before snapshots run', () => {
+    expect(verifyFixtureLedger(LEDGER, FIXTURE_GENERATORS, FILES)).toEqual([]);
+  });
+
+  test('reports runtime capabilities for all image fields', () => {
+    const inspected = inspectFixture('jpeg-baseline-plain');
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const capabilities = inspected.value.capabilities;
+    expect(capabilities.operations).toEqual({edit: true, clean: true});
+    for (const field of BASELINE_IMAGE_FIELD_IDS) {
+      expect(capabilities.fields[field]?.read, field).toBe(true);
+    }
+    expect(capabilities.fields['technical.bitsPerChannel']).toEqual({
+      read: true,
+      add: false,
+      edit: false,
+      delete: false,
+      reason: 'STRUCTURAL_READ_ONLY',
+    });
+    expect(capabilities.fields['camera.make']).toEqual({
+      read: true,
+      add: true,
+      edit: true,
+      delete: true,
+    });
+  });
+
+  for (const id of SNAPSHOT_IDS) {
+    test(`matches the reviewed inspection snapshot for ${id}`, () => {
+      const inspected = inspectFixture(id);
+      expect(inspected.ok, id).toBe(true);
+      if (!inspected.ok) {
+        return;
+      }
+      const actual = JSON.parse(serializeInspectionSnapshot(inspected.value));
+      const expected = readFileSync(
+        join(SNAPSHOT_DIRECTORY, `${id}.json`),
+        'utf8'
+      );
+      expect(actual).toEqual(JSON.parse(expected));
+    });
+  }
+
+  test('reports fatal errors only for a broken mandatory JPEG structure', () => {
+    const truncated = inspectFixture('jpeg-malformed-truncated-exif');
+    expect(truncated.ok).toBe(false);
+    if (!truncated.ok) {
+      expect(truncated.error.code).toBe('JPEG_INVALID');
+    }
+    const malformedExif = inspectFixture('jpeg-malformed-exif-family');
+    expect(malformedExif.ok).toBe(true);
+    if (!malformedExif.ok) {
+      return;
+    }
+    const exifEntry = malformedExif.value.entries.find(
+      (entry) => entry.key === 'exif:block'
+    );
+    expect(exifEntry?.valueState).toBe('invalid');
+    expect(exifEntry?.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(
+      ['TIFF_INVALID']
+    );
+    expect(fieldView(malformedExif.value, 'camera.make')).toBeUndefined();
+    expect(fieldView(malformedExif.value, 'comment')?.occurrences).toHaveLength(
+      1
+    );
+    expect(
+      malformedExif.value.entries.some((entry) => entry.family === 'icc')
+    ).toBe(true);
+  });
+
+  test('keeps other families readable when optional families fail', () => {
+    const inspected = inspectFixture('jpeg-malformed-optional-families');
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    expect(fieldView(inspected.value, 'camera.make')?.occurrences).toHaveLength(
+      1
+    );
+    expect(fieldView(inspected.value, 'comment')?.occurrences).toHaveLength(2);
+    for (const code of [
+      'XML_NAMESPACE_UNDECLARED',
+      'IPTC_IIM_INVALID',
+      'XMP_EXTENDED_INVALID',
+    ]) {
+      expect(
+        inspected.value.entries.some((entry) =>
+          entry.diagnostics.some((diagnostic) => diagnostic.code === code)
+        ),
+        code
+      ).toBe(true);
+    }
+  });
+
+  test('reads all baseline fields from EXIF, XMP, IPTC, COM and structural homes', () => {
+    const rich = inspectFixture('jpeg-baseline-exif-rich');
+    expect(rich.ok).toBe(true);
+    if (!rich.ok) {
+      return;
+    }
+    const richFields = new Set(
+      rich.value.subjects[0]?.fields.map((field) => field.field)
+    );
+    const exifBaseline = BASELINE_IMAGE_FIELD_IDS.filter(
+      (field) => field !== 'technical.bitsPerChannel'
+    );
+    for (const field of exifBaseline) {
+      expect(richFields.has(field), field).toBe(true);
+    }
+    expect(richFields.has('technical.bitsPerChannel')).toBe(true);
+
+    const comprehensive = inspectFixture('jpeg-carriers-comprehensive');
+    expect(comprehensive.ok).toBe(true);
+    if (!comprehensive.ok) {
+      return;
+    }
+    const root = comprehensive.value.subjects[0]!;
+    const byField = new Map(root.fields.map((field) => [field.field, field]));
+    expect(byField.get('author')?.occurrences[0]?.value).toEqual({
+      kind: 'text-list',
+      items: [
+        {kind: 'text', text: 'PS Author One'},
+        {kind: 'text', text: 'PS Author Two'},
+      ],
+    });
+    expect(
+      byField
+        .get('gps.latitude')
+        ?.occurrences.some((occurrence) => isXmpExtendedScope(occurrence.scope))
+    ).toBe(true);
+    expect(
+      byField
+        .get('exposure.flash')
+        ?.occurrences.find((occurrence) => isXmpExtendedScope(occurrence.scope))
+        ?.value
+    ).toEqual({
+      kind: 'flash',
+      fired: true,
+      mode: 'auto',
+      redEye: false,
+      returnDetected: true,
+    });
+    expect(
+      byField.get('comment')?.occurrences.map((occurrence) => occurrence.state)
+    ).toEqual(['known', 'known', 'invalid']);
+    expect(comprehensive.value.subjects[1]?.kind).toBe('embedded-image');
+    expect(
+      comprehensive.value.resources.some(
+        (resource) => resource.kind === 'embedded-image'
+      )
+    ).toBe(true);
+  });
+
+  test('decodes standard rational GPS time and keeps missing-offset state honest', () => {
+    const rich = inspectFixture('jpeg-baseline-exif-rich');
+    expect(rich.ok).toBe(true);
+    if (!rich.ok) {
+      return;
+    }
+    const gpsTime = fieldView(rich.value, 'gps.time')?.occurrences[0]?.value;
+    expect(gpsTime).toEqual({
+      kind: 'temporal',
+      includesDate: false,
+      includesTime: true,
+      hour: 14,
+      minute: 25,
+      second: 51,
+      zone: 'defined-utc',
+      utcOffsetMinutes: 0,
+      precision: 'second',
+    });
+    const conflicting = inspectFixture('jpeg-baseline-conflicting-copies');
+    expect(conflicting.ok).toBe(true);
+    if (!conflicting.ok) {
+      return;
+    }
+    const taken = fieldView(conflicting.value, 'date.taken')?.occurrences[0];
+    expect(taken?.state).toBe('incomplete');
+    expect(taken?.value).toMatchObject({
+      kind: 'temporal',
+      zone: 'floating',
+      utcOffsetMinutes: null,
+      precision: 'second',
+    });
+    expect(
+      conflicting.value.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'EXIF_OFFSET_MISSING'
+      )
+    ).toBe(true);
+  });
+
+  test('reads XMP through a trailing NUL terminator and keeps floating time', () => {
+    const phone = inspectFixture('jpeg-phone-iphone-7-plus');
+    expect(phone.ok).toBe(true);
+    if (!phone.ok) {
+      return;
+    }
+    const software = fieldView(phone.value, 'camera.software');
+    expect(
+      software?.occurrences.some(
+        (occurrence) =>
+          occurrence.scope === 'jpeg:app1:xmp:1' &&
+          occurrence.value?.kind === 'text' &&
+          occurrence.value.text === 'Photos 4.0'
+      )
+    ).toBe(true);
+    expect(
+      phone.value.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'XML_INVALID'
+      )
+    ).toBe(false);
+    const created = fieldView(phone.value, 'date.created');
+    expect(
+      created?.occurrences.some(
+        (occurrence) =>
+          occurrence.scope.startsWith('jpeg:app1:xmp:') &&
+          occurrence.value?.kind === 'temporal' &&
+          occurrence.value.zone === 'floating' &&
+          occurrence.value.utcOffsetMinutes === null
+      )
+    ).toBe(true);
+  });
+
+  test('keeps XMP language alternatives separate from default-bucket disagreement', () => {
+    const xmpOnly = jpegWithSegments([
+      {
+        marker: 0xe1,
+        payload: xmpSegment(
+          'dc',
+          'http://purl.org/dc/elements/1.1/',
+          'description',
+          {
+            kind: 'alt',
+            items: [
+              {text: 'Default text', lang: 'x-default'},
+              {text: 'Texte francais', lang: 'fr'},
+            ],
+          }
+        ),
+      },
+    ]);
+    const xmpInspection = inspectJpeg(xmpOnly);
+    expect(xmpInspection.ok).toBe(true);
+    if (xmpInspection.ok) {
+      const description = fieldView(xmpInspection.value, 'description');
+      expect(description?.occurrences).toHaveLength(2);
+      expect(description?.disagreement).toBe(false);
+      expect(
+        description?.occurrences.map((occurrence) =>
+          occurrence.value?.kind === 'text' ? occurrence.value.lang : null
+        )
+      ).toEqual(['x-default', 'fr']);
+    }
+    const exifTiff = buildTiff({
+      entries: [
+        {
+          tag: 0x01_0e,
+          type: 2,
+          valueBytes: (() => {
+            const encoded = encodeTiffAscii('EXIF text');
+            if (!encoded.ok) {
+              throw new Error(encoded.error.message);
+            }
+            return encoded.value;
+          })(),
+        },
+      ],
+    });
+    if (!exifTiff.ok) {
+      throw new Error(exifTiff.error.message);
+    }
+    const both = jpegWithSegments([
+      {
+        marker: 0xe1,
+        payload: concat([new TextEncoder().encode('Exif\0\0'), exifTiff.value]),
+      },
+      {
+        marker: 0xe1,
+        payload: xmpSegment(
+          'dc',
+          'http://purl.org/dc/elements/1.1/',
+          'description',
+          {
+            kind: 'alt',
+            items: [
+              {text: 'Default text', lang: 'x-default'},
+              {text: 'Texte francais', lang: 'fr'},
+            ],
+          }
+        ),
+      },
+    ]);
+    const bothInspection = inspectJpeg(both);
+    expect(bothInspection.ok).toBe(true);
+    if (bothInspection.ok) {
+      expect(fieldView(bothInspection.value, 'description')?.disagreement).toBe(
+        true
+      );
+    }
+  });
+
+  test('keeps unknown numeric codes symbolic and rejects nonstandard XMP code strings', () => {
+    const unknownCode = jpegWithSegments([
+      {
+        marker: 0xe1,
+        payload: xmpSegment(
+          'tiff',
+          'http://ns.adobe.com/tiff/1.0/',
+          'Orientation',
+          {kind: 'simple', text: '99'}
+        ),
+      },
+    ]);
+    const knownInspection = inspectJpeg(unknownCode);
+    expect(knownInspection.ok).toBe(true);
+    if (knownInspection.ok) {
+      expect(
+        fieldView(knownInspection.value, 'technical.orientation')
+          ?.occurrences[0]?.value
+      ).toEqual({kind: 'code', scheme: 'exif.orientation', code: '99'});
+    }
+    const invalidCode = jpegWithSegments([
+      {
+        marker: 0xe1,
+        payload: xmpSegment(
+          'exif',
+          'http://ns.adobe.com/exif/1.0/',
+          'WhiteBalance',
+          {kind: 'simple', text: 'sideways'}
+        ),
+      },
+    ]);
+    const invalidInspection = inspectJpeg(invalidCode);
+    expect(invalidInspection.ok).toBe(true);
+    if (invalidInspection.ok) {
+      const occurrence = fieldView(
+        invalidInspection.value,
+        'exposure.whiteBalance'
+      )?.occurrences[0];
+      expect(occurrence?.state).toBe('invalid');
+      expect(occurrence?.value).toBeNull();
+      expect(
+        invalidInspection.value.entries.some((entry) =>
+          entry.diagnostics.some(
+            (diagnostic) => diagnostic.code === 'VALUE_INVALID'
+          )
+        )
+      ).toBe(true);
+    }
+  });
+
+  test('recognises the C2PA JUMBF store without decoding proofs', () => {
+    const inspected = inspectFixture('jpeg-c2pa-ai-claim');
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    expect(inspected.value.proofs).toEqual([]);
+    const c2paEntries = inspected.value.entries.filter(
+      (entry) => entry.family === 'c2pa'
+    );
+    expect(c2paEntries).toHaveLength(1);
+    expect(c2paEntries[0]?.key).toBe('c2pa:store');
+    expect(c2paEntries[0]?.role).toBe('provenance');
+    expect(c2paEntries[0]?.editable).toBe(false);
+    expect(c2paEntries[0]?.raw.bytes?.byteLength).toBeGreaterThan(100_000);
+  });
+
+  test('keeps the public entry unregistered and inspection read-only', async () => {
+    const bytes = fixtureBytes('jpeg-baseline-exif-rich');
+    const digest = sha256Hex(bytes);
+    const inspected = inspectJpeg(bytes);
+    expect(inspected.ok).toBe(true);
+    expect(sha256Hex(bytes)).toBe(digest);
+    await expect(inspect(bytes)).resolves.toMatchObject({
+      ok: false,
+      error: {code: 'UNSUPPORTED_FEATURE'},
+    });
+    await expect(planEdit(bytes, {changes: []})).resolves.toMatchObject({
+      ok: false,
+      error: {code: 'UNSUPPORTED_FEATURE'},
+    });
+    await expect(planClean(bytes)).resolves.toMatchObject({
+      ok: false,
+      error: {code: 'UNSUPPORTED_FEATURE'},
+    });
+  });
+
+  test('propagates supported-variant rejection as a fatal result', () => {
+    const result = inspectJpeg(Uint8Array.of(0xff, 0x0a, 0));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe('UNSUPPORTED_FEATURE');
+    }
+  });
+
+  test('enforces input and container limits before reporting', () => {
+    const bytes = fixtureBytes('jpeg-baseline-exif-rich');
+    expect(inspectJpeg(bytes, {limits: {maxInputBytes: 10}}).ok).toBe(false);
+    const limitedOptions = {
+      limits: {...DEFAULT_LIMITS, maxContainerEntries: 3},
+    };
+    const limited = inspectJpeg(bytes, limitedOptions);
+    expect(limited.ok).toBe(false);
+    if (!limited.ok) {
+      expect(limited.error.code).toBe('LIMIT_EXCEEDED');
+    }
+  });
+});

@@ -98,9 +98,10 @@ function outputText(value: string | Buffer | null | undefined): string {
   return typeof value === 'string' ? value : value.toString('utf8');
 }
 
-export async function readWithExifTool(
+async function runExifTool(
   filePath: string,
-  displayPath = filePath
+  displayPath: string,
+  numeric: boolean
 ): Promise<ExifToolRead> {
   const executable = await exiftoolPath();
   const versionResult = spawnSync(executable, ['-ver'], {encoding: 'utf8'});
@@ -111,7 +112,7 @@ export async function readWithExifTool(
   }
   const readResult = spawnSync(
     executable,
-    ['-json', '-G1', '-a', '-s', filePath],
+    ['-json', '-G1', '-a', '-s', ...(numeric ? ['-n'] : []), filePath],
     {encoding: 'utf8'}
   );
   if (readResult.status !== 0) {
@@ -138,10 +139,24 @@ export async function readWithExifTool(
   return {
     tool: 'exiftool',
     version: versionResult.stdout.trim(),
-    command: `exiftool -json -G1 -a -s ${displayPath}`,
+    command: `exiftool -json -G1 -a -s${numeric ? ' -n' : ''} ${displayPath}`,
     tags,
     warnings,
   };
+}
+
+export async function readWithExifTool(
+  filePath: string,
+  displayPath = filePath
+): Promise<ExifToolRead> {
+  return runExifTool(filePath, displayPath, false);
+}
+
+export async function readWithExifToolNumeric(
+  filePath: string,
+  displayPath = filePath
+): Promise<ExifToolRead> {
+  return runExifTool(filePath, displayPath, true);
 }
 
 export async function extractExifToolBinary(

@@ -235,6 +235,61 @@
         "EXIF, XMP description, Photoshop IPTC and a COM comment",
         "retains the source phone lens fields while changing producer metadata"
       ]
+    },
+    {
+      "id": "jpeg-carriers-comprehensive",
+      "generator": "jpegCarriersComprehensive",
+      "source": "test/support/jpeg-inspection-fixtures.ts, deterministic transform of jpeg-baseline-plain.jpg with repository-authored synthetic metadata",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "dec200fda1f5e0aba4d517d7dd56ee5471e8dd9710e4d460f264d7bd33e77157",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-carriers",
+      "producer": "library test fixture generator 1",
+      "synthetic": true,
+      "exercises": [
+        "JFXX JPEG thumbnail with same-subject EXIF copies",
+        "standard XMP and two-chunk extended XMP over the 65458-byte chunk boundary",
+        "all baseline field value codecs through XMP, including flash struct, GPS coordinate, altitude and resolution",
+        "MPF VGA preview copy and gain-map auxiliary image as its own subject",
+        "Photoshop APP13 IPTC duplicate byline and DateCreated/TimeCreated, thumbnail preview, EXIF and XMP resources, digest and unknown resource",
+        "repeated COM segments including invalid non-ASCII bytes",
+        "Adobe APP14, unknown APP3 and unreferenced trailing bytes after MPF-referenced images"
+      ]
+    },
+    {
+      "id": "jpeg-malformed-exif-family",
+      "generator": "jpegMalformedExifFamily",
+      "source": "test/support/jpeg-inspection-fixtures.ts, jpeg-baseline-exif-rich.jpg with the EXIF TIFF magic corrupted inside a valid APP1 segment",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "0078f21874bd6334ed1ba40d7e2930f1b86ce2cac799a62e12c17a5f3acc6e60",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-malformed-exif",
+      "producer": "repository fixture transform of Pillow 13.0.0 + ExifTool 13.69 output",
+      "synthetic": true,
+      "exercises": [
+        "valid JPEG marker stream with malformed EXIF TIFF graph",
+        "diagnostic on the EXIF entry while COM, JFIF, SOF and ICC remain readable",
+        "no EXIF field occurrences fabricated from the corrupt block"
+      ]
+    },
+    {
+      "id": "jpeg-malformed-optional-families",
+      "generator": "jpegMalformedOptionalFamilies",
+      "source": "test/support/jpeg-inspection-fixtures.ts, jpeg-baseline-exif-rich.jpg with malformed XMP, truncated extended XMP and malformed IPTC inserted",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "6255641e0624cd4c970335b8de6830d4776749b580e235af0c97c4e2c7a9c140",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-malformed-optional",
+      "producer": "repository fixture transform of Pillow 13.0.0 + ExifTool 13.69 output",
+      "synthetic": true,
+      "exercises": [
+        "malformed standard XMP packet and truncated extended XMP chunk",
+        "malformed IPTC dataset inside a valid Photoshop IRB",
+        "valid EXIF, COM, ICC and preview fields remain reported alongside entry diagnostics"
+      ]
     }
   ]
 }

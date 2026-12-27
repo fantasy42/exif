@@ -896,6 +896,89 @@ describe('EXIF/TIFF companion field rules', () => {
     });
   });
 
+  test('decodes rational GPS time without rounding inexact seconds', () => {
+    const exact = encodeTiffRationals(
+      [
+        {numerator: 14, denominator: 1},
+        {numerator: 25, denominator: 1},
+        {numerator: 103, denominator: 2},
+      ],
+      false,
+      'little'
+    );
+    if (!exact.ok) {
+      throw new Error(exact.error.message);
+    }
+    const built = buildTiff({
+      entries: [],
+      children: [
+        {
+          tag: 0x88_25,
+          ifd: {entries: [{tag: 0x00_07, type: 5, valueBytes: exact.value}]},
+        },
+      ],
+    });
+    if (!built.ok) {
+      throw new Error(built.error.message);
+    }
+    const parsed = parseTiff(built.value);
+    if (!parsed.ok) {
+      throw new Error(parsed.error.message);
+    }
+    const time = decodeTiffGpsTime(
+      mappedEntry(parsed.value, 'gps.time', 0x00_07)!,
+      parsed.value.byteOrder
+    );
+    expect(time.value).toMatchObject({
+      hour: 14,
+      minute: 25,
+      second: 51,
+      fractionalSecond: '5',
+      zone: 'defined-utc',
+      precision: 'subsecond',
+    });
+
+    const inexact = encodeTiffRationals(
+      [
+        {numerator: 14, denominator: 1},
+        {numerator: 25, denominator: 1},
+        {numerator: 1, denominator: 3},
+      ],
+      false,
+      'little'
+    );
+    if (!inexact.ok) {
+      throw new Error(inexact.error.message);
+    }
+    const inexactBuilt = buildTiff({
+      entries: [],
+      children: [
+        {
+          tag: 0x88_25,
+          ifd: {
+            entries: [{tag: 0x00_07, type: 5, valueBytes: inexact.value}],
+          },
+        },
+      ],
+    });
+    if (!inexactBuilt.ok) {
+      throw new Error(inexactBuilt.error.message);
+    }
+    const inexactParsed = parseTiff(inexactBuilt.value);
+    if (!inexactParsed.ok) {
+      throw new Error(inexactParsed.error.message);
+    }
+    const badTime = decodeTiffGpsTime(
+      mappedEntry(inexactParsed.value, 'gps.time', 0x00_07)!,
+      inexactParsed.value.byteOrder
+    );
+    expect(badTime.value).toBeNull();
+    expect(badTime.state).toBe('invalid');
+    expect(badTime.diagnostics.map((item) => item.code)).toContain(
+      'GPS_TIME_INVALID'
+    );
+  });
+
   test('decodes and encodes GPS coordinate references and altitude sign', () => {
     const built = buildTiff({
       entries: [],

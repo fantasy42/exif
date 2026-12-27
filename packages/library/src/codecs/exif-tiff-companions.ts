@@ -145,11 +145,175 @@ export function decodeTiffGpsTime(
   entry: TiffEntry,
   byteOrder: TiffByteOrder
 ): TemporalParse {
+  if (entry.typeKnown && (entry.type === 5 || entry.type === 10)) {
+    return decodeTiffGpsRationalTime(entry, byteOrder);
+  }
   const timeText = asciiText(entry, byteOrder);
   if (!timeText.ok) {
     return {value: null, state: 'invalid', diagnostics: [timeText.error]};
   }
   return parseGpsTime(timeText.value);
+}
+
+function integerRational(
+  value: ExactRational,
+  minimum: number,
+  maximum: number,
+  label: string
+): Result<number> {
+  if (value.denominator <= 0 || value.numerator < 0) {
+    return errorResult(
+      'GPS_TIME_INVALID',
+      `${label} is not a valid positive rational.`
+    );
+  }
+  if (value.numerator % value.denominator !== 0) {
+    return errorResult(
+      'GPS_TIME_INVALID',
+      `${label} must be an integer rational value.`
+    );
+  }
+  const result = value.numerator / value.denominator;
+  if (!Number.isSafeInteger(result) || result < minimum || result > maximum) {
+    return errorResult(
+      'GPS_TIME_INVALID',
+      `${label} is outside ${minimum}..${maximum}.`
+    );
+  }
+  return ok(result);
+}
+
+function exactDecimalFraction(value: ExactRational): string | null {
+  const numerator = value.numerator % value.denominator;
+  let denominator = value.denominator;
+  if (numerator < 0 || denominator <= 0) {
+    return null;
+  }
+  if (numerator === 0) {
+    return '';
+  }
+  let twos = 0;
+  let fives = 0;
+  while (denominator % 2 === 0) {
+    denominator /= 2;
+    twos += 1;
+  }
+  while (denominator % 5 === 0) {
+    denominator /= 5;
+    fives += 1;
+  }
+  if (denominator !== 1) {
+    return null;
+  }
+  const digits = Math.max(twos, fives);
+  let scaled = numerator;
+  for (let index = 0; index < digits - twos; index += 1) {
+    scaled *= 2;
+  }
+  for (let index = 0; index < digits - fives; index += 1) {
+    scaled *= 5;
+  }
+  if (!Number.isSafeInteger(scaled)) {
+    return null;
+  }
+  let text = String(scaled).padStart(digits, '0').replace(/0+$/u, '');
+  while (text.length < digits) {
+    text = `0${text}`;
+  }
+  return text;
+}
+
+function decodeTiffGpsRationalTime(
+  entry: TiffEntry,
+  byteOrder: TiffByteOrder
+): TemporalParse {
+  const decoded = decodeTiffEntryValue(entry, byteOrder);
+  if (!decoded.ok) {
+    return {value: null, state: 'invalid', diagnostics: [decoded.error]};
+  }
+  if (decoded.value.kind !== 'rationals' || decoded.value.values.length !== 3) {
+    return {
+      value: null,
+      state: 'invalid',
+      diagnostics: [
+        error(
+          'GPS_TIME_INVALID',
+          'GPS time rational tag needs hour, minute and second rationals.'
+        ),
+      ],
+    };
+  }
+  const [hourRational, minuteRational, secondRational] = decoded.value.values;
+  const hour = integerRational(hourRational!, 0, 23, 'GPS hour');
+  const minute = integerRational(minuteRational!, 0, 59, 'GPS minute');
+  if (!hour.ok) {
+    return {value: null, state: 'invalid', diagnostics: [hour.error]};
+  }
+  if (!minute.ok) {
+    return {value: null, state: 'invalid', diagnostics: [minute.error]};
+  }
+  if (
+    secondRational!.denominator <= 0 ||
+    secondRational!.numerator < 0 ||
+    rationalToNumber(secondRational!) >= 60
+  ) {
+    return {
+      value: null,
+      state: 'invalid',
+      diagnostics: [
+        error('GPS_TIME_INVALID', 'GPS seconds are outside 0..59.'),
+      ],
+    };
+  }
+  let second = secondRational!.numerator;
+  let denominator = secondRational!.denominator;
+  const divisor = greatest(second, denominator);
+  second /= divisor;
+  denominator /= divisor;
+  const wholeSecond = Math.floor(second / denominator);
+  const fractionalSecond = exactDecimalFraction({
+    numerator: second,
+    denominator,
+  });
+  if (fractionalSecond === null) {
+    return {
+      value: null,
+      state: 'invalid',
+      diagnostics: [
+        error(
+          'GPS_TIME_INVALID',
+          'GPS seconds rational has no exact decimal fraction.'
+        ),
+      ],
+    };
+  }
+  return {
+    value: {
+      kind: 'temporal',
+      includesDate: false,
+      includesTime: true,
+      hour: hour.value,
+      minute: minute.value,
+      second: wholeSecond,
+      ...(fractionalSecond === '' ? null : {fractionalSecond}),
+      zone: 'defined-utc',
+      utcOffsetMinutes: 0,
+      precision: fractionalSecond === '' ? 'second' : 'subsecond',
+    },
+    state: 'known',
+    diagnostics: [],
+  };
+}
+
+function greatest(left: number, right: number): number {
+  let a = left;
+  let b = right;
+  while (b !== 0) {
+    const remainder = a % b;
+    a = b;
+    b = remainder;
+  }
+  return a === 0 ? 1 : a;
 }
 
 export function decodeTiffCoordinate(
