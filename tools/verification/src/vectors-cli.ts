@@ -1,3 +1,4 @@
+import type {JsonValue} from './json.ts';
 import type {
   PublicApi,
   VectorEntries,
@@ -5,31 +6,58 @@ import type {
 } from './shared/vectors.ts';
 
 import {deepStrictEqual} from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {createServer as createNetServer} from 'node:net';
 import {stripTypeScriptTypes} from 'node:module';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 import {chromium, firefox, webkit} from 'playwright';
+import {webkit as webkitPrevious} from 'playwright-previous';
 
 import {LIBRARY_DIRECTORY, REPOSITORY_ROOT, loadFixtures} from './fixtures.ts';
 import {errorMessage, isJsonObject, isJsonValue, parseJson} from './json.ts';
-import {VECTORS, VECTOR_FIXTURE_IDS, runVectors} from './shared/vectors.ts';
+import {PINNED_RUNTIMES} from './pins.ts';
+import {decodeWithSharp} from './readers.ts';
+import {
+  PIXEL_FIXTURE_IDS,
+  VECTORS,
+  VECTOR_FIXTURE_IDS,
+  runVectors,
+} from './shared/vectors.ts';
 
 const HERE = import.meta.dirname;
 const SHARED_VECTORS = join(HERE, 'shared', 'vectors.ts');
 const DIST_DIRECTORY = join(LIBRARY_DIRECTORY, 'dist');
 
-type BrowserName = 'chromium' | 'firefox' | 'webkit' | 'chrome' | 'msedge';
+type BrowserName = 'chrome' | 'msedge' | 'firefox' | 'webkit';
 
 const ALL_BROWSERS: Array<BrowserName> = [
-  'chromium',
-  'firefox',
-  'webkit',
   'chrome',
   'msedge',
+  'firefox',
+  'webkit',
 ];
+
+interface CanvasDecode {
+  width: number;
+  height: number;
+  pixelSha256: string;
+}
+
+interface BrowserResult {
+  name: BrowserName;
+  version: string;
+  canvas: {[key: string]: CanvasDecode};
+}
+
+interface RouteFulfill {
+  status: number;
+  contentType?: string;
+  body: string | Buffer;
+}
 
 function parseArguments(): {
   browsers: Array<BrowserName>;
@@ -73,20 +101,28 @@ function fromHex(hex: string): Uint8Array {
   return output;
 }
 
-function loadFixtureHex(): {[key: string]: string} {
+function loadFixtureData(): {
+  fixtureHex: {[key: string]: string};
+  fixturePaths: {[key: string]: string};
+} {
   const loaded = loadFixtures();
   if (loaded.errors.length > 0) {
     throw new Error(`Fixture ledger errors:\n${loaded.errors.join('\n')}`);
   }
-  const fixtures: {[key: string]: string} = {};
-  for (const id of VECTOR_FIXTURE_IDS) {
+  const fixtureHex: {[key: string]: string} = {};
+  const fixturePaths: {[key: string]: string} = {};
+  const ids = new Set<string>([...VECTOR_FIXTURE_IDS, ...PIXEL_FIXTURE_IDS]);
+  for (const id of ids) {
     const fixture = loaded.fixtures.find((item) => item.record.id === id);
     if (!fixture) {
       throw new Error(`Vector fixture ${id} is missing from the ledger.`);
     }
-    fixtures[id] = toHex(fixture.bytes);
+    fixtureHex[id] = toHex(fixture.bytes);
+    if (fixture.filePath !== undefined) {
+      fixturePaths[id] = fixture.filePath;
+    }
   }
-  return fixtures;
+  return {fixtureHex, fixturePaths};
 }
 
 function verifyOutcomes(
@@ -164,6 +200,27 @@ function browserPageHtml(fixtureHex: {[key: string]: string}): string {
     "import * as images from '/dist/images.js';",
     "import * as documents from '/dist/documents.js';",
     "import {runVectors} from '/harness/vectors.js';",
+    'async function decodePixels(bytes) {',
+    "  const blob = new Blob([bytes], {type: 'image/jpeg'});",
+    "  const bitmap = await createImageBitmap(blob, {imageOrientation: 'none'});",
+    "  const canvas = document.createElement('canvas');",
+    '  canvas.width = bitmap.width;',
+    '  canvas.height = bitmap.height;',
+    "  const context = canvas.getContext('2d');",
+    "  if (!context) throw new Error('No 2D canvas context.');",
+    '  context.drawImage(bitmap, 0, 0);',
+    '  const image = context.getImageData(0, 0, bitmap.width, bitmap.height);',
+    '  const rgb = new Uint8Array(bitmap.width * bitmap.height * 3);',
+    '  for (let index = 0, output = 0; index < image.data.length; index += 4) {',
+    '    rgb[output++] = image.data[index];',
+    '    rgb[output++] = image.data[index + 1];',
+    '    rgb[output++] = image.data[index + 2];',
+    '  }',
+    "  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', rgb));",
+    "  let hex = '';",
+    '  for (const byte of digest) hex += byte.toString(16).padStart(2, "0");',
+    '  return {width: bitmap.width, height: bitmap.height, pixelSha256: hex};',
+    '}',
     'try {',
     '  const fixtures = {};',
     '  for (const [id, hex] of Object.entries(window.__FIXTURES)) {',
@@ -174,7 +231,11 @@ function browserPageHtml(fixtureHex: {[key: string]: string}): string {
     '    fixtures[id] = bytes;',
     '  }',
     '  const result = await runVectors({root, images, documents}, fixtures);',
-    '  window.__RESULT = {ok: true, result};',
+    '  const canvas = {};',
+    '  for (const id of window.__PIXEL_FIXTURE_IDS) {',
+    '    canvas[id] = await decodePixels(fixtures[id]);',
+    '  }',
+    '  window.__RESULT = {ok: true, result, canvas};',
     '} catch (error) {',
     '  window.__RESULT = {ok: false, error: String((error && error.stack) || error)};',
     '}',
@@ -182,9 +243,52 @@ function browserPageHtml(fixtureHex: {[key: string]: string}): string {
   return [
     '<!doctype html>',
     '<meta charset="utf-8">',
-    `<script>window.__FIXTURES = ${JSON.stringify(fixtureHex)};</script>`,
+    `<script>window.__FIXTURES = ${JSON.stringify(fixtureHex)}; window.__PIXEL_FIXTURE_IDS = ${JSON.stringify(PIXEL_FIXTURE_IDS)};</script>`,
     `<script type="module">\n${script}\n</script>`,
   ].join('\n');
+}
+
+function resolvePlaywrightRoute(
+  url: URL,
+  html: string,
+  sharedJavaScript: string
+): RouteFulfill | null {
+  if (url.origin !== 'http://localhost') {
+    return null;
+  }
+  if (url.pathname === '/') {
+    return {status: 200, contentType: 'text/html', body: html};
+  }
+  if (url.pathname === '/harness/vectors.js') {
+    return {
+      status: 200,
+      contentType: 'text/javascript',
+      body: sharedJavaScript,
+    };
+  }
+  if (url.pathname.startsWith('/dist/')) {
+    const requested = decodeURIComponent(url.pathname.slice('/dist/'.length));
+    if (
+      requested.length === 0 ||
+      requested.includes('/') ||
+      requested.includes('\\') ||
+      requested.includes('..')
+    ) {
+      return {status: 404, body: ''};
+    }
+    const file = join(DIST_DIRECTORY, requested);
+    if (!existsSync(file)) {
+      return {status: 404, body: ''};
+    }
+    return {
+      status: 200,
+      contentType: requested.endsWith('.js')
+        ? 'text/javascript'
+        : 'application/octet-stream',
+      body: readFileSync(file),
+    };
+  }
+  return {status: 404, body: ''};
 }
 
 function isVectorOutcomeArray(value: unknown): value is Array<VectorOutcome> {
@@ -203,9 +307,22 @@ function isVectorOutcomeArray(value: unknown): value is Array<VectorOutcome> {
   });
 }
 
-function parseBrowserResult(
-  value: unknown
-): {ok: true; result: Array<VectorOutcome>} | {ok: false; error: string} {
+function isCanvasDecode(value: unknown): value is CanvasDecode {
+  return (
+    isJsonObject(value) &&
+    typeof value.width === 'number' &&
+    typeof value.height === 'number' &&
+    typeof value.pixelSha256 === 'string'
+  );
+}
+
+function parseBrowserResult(value: unknown):
+  | {
+      ok: true;
+      result: Array<VectorOutcome>;
+      canvas: {[key: string]: CanvasDecode};
+    }
+  | {ok: false; error: string} {
   if (!isJsonObject(value)) {
     throw new Error('Browser returned a non-object result.');
   }
@@ -213,7 +330,19 @@ function parseBrowserResult(
     if (!isVectorOutcomeArray(value.result)) {
       throw new Error('Browser returned malformed vector outcomes.');
     }
-    return {ok: true, result: value.result};
+    if (!isJsonObject(value.canvas)) {
+      throw new Error('Browser returned no canvas decode results.');
+    }
+    const canvas: {[key: string]: CanvasDecode} = {};
+    for (const [id, item] of Object.entries(value.canvas)) {
+      if (!isCanvasDecode(item)) {
+        throw new Error(
+          `Browser returned a malformed canvas result for ${id}.`
+        );
+      }
+      canvas[id] = item;
+    }
+    return {ok: true, result: value.result, canvas};
   }
   if (value.ok === false && typeof value.error === 'string') {
     return {ok: false, error: value.error};
@@ -221,104 +350,445 @@ function parseBrowserResult(
   throw new Error('Browser returned an unknown result shape.');
 }
 
-async function launchBrowser(name: BrowserName) {
-  if (name === 'firefox') {
-    return firefox.launch();
+function verifyBrowserPin(name: BrowserName, version: string): void {
+  const pinned = PINNED_RUNTIMES.browsers[name] as ReadonlyArray<string>;
+  if (!pinned.includes(version)) {
+    throw new Error(
+      `Browser ${name} version ${version} is not pinned; expected ${pinned.join(' or ')}.`
+    );
+  }
+}
+
+function verifyNodePin(version: string): void {
+  const normalized = version.replace(/^v/, '');
+  if (!(PINNED_RUNTIMES.node as ReadonlyArray<string>).includes(normalized)) {
+    throw new Error(
+      `Node ${version} is not pinned; expected ${PINNED_RUNTIMES.node.join(' or ')}.`
+    );
+  }
+}
+
+function verifyCanvas(
+  label: string,
+  canvas: {[key: string]: CanvasDecode},
+  nodePixels: {[key: string]: CanvasDecode}
+): {[key: string]: CanvasDecode} {
+  const verified: {[key: string]: CanvasDecode} = {};
+  for (const id of PIXEL_FIXTURE_IDS) {
+    const expected = nodePixels[id];
+    if (!expected) {
+      throw new Error(`No Node pixel oracle was computed for ${id}.`);
+    }
+    const actual = canvas[id];
+    if (!actual) {
+      throw new Error(`${label} did not decode pixels for ${id}.`);
+    }
+    if (
+      actual.width !== expected.width ||
+      actual.height !== expected.height ||
+      actual.pixelSha256 !== expected.pixelSha256
+    ) {
+      throw new Error(
+        `${label} canvas pixels for ${id} differ from the sharp oracle.`
+      );
+    }
+    verified[id] = actual;
+  }
+  return verified;
+}
+
+async function launchPlaywrightBrowser(name: BrowserName) {
+  if (name === 'chrome') {
+    const executablePath = process.env.CHROME_BIN;
+    return executablePath
+      ? chromium.launch({executablePath})
+      : chromium.launch({channel: 'chrome'});
+  }
+  if (name === 'msedge') {
+    const executablePath = process.env.MSEDGE_BIN;
+    return executablePath
+      ? chromium.launch({executablePath})
+      : chromium.launch({channel: 'msedge'});
   }
   if (name === 'webkit') {
     return webkit.launch();
   }
-  if (name === 'chrome' || name === 'msedge') {
-    return chromium.launch({channel: name});
+  return firefox.launch();
+}
+
+function verifyBrowserPageResult(
+  label: string,
+  rawResult: unknown,
+  nodeOutcomes: {[key: string]: VectorOutcome},
+  nodePixels: {[key: string]: CanvasDecode}
+): {[key: string]: CanvasDecode} {
+  const result = parseBrowserResult(rawResult);
+  if (!result.ok) {
+    throw new Error(`Browser ${label} failed: ${result.error}`);
   }
-  return chromium.launch();
+  const browserOutcomes = verifyOutcomes(result.result, `Browser ${label}`);
+  for (const vector of VECTORS) {
+    deepStrictEqual(
+      browserOutcomes[vector.id]!.result,
+      nodeOutcomes[vector.id]!.result
+    );
+  }
+  return verifyCanvas(`Browser ${label}`, result.canvas, nodePixels);
 }
 
 async function runInBrowser(
   name: BrowserName,
   fixtureHex: {[key: string]: string},
   sharedJavaScript: string,
-  nodeOutcomes: {[key: string]: VectorOutcome}
-): Promise<{name: string; version: string}> {
-  const browser = await launchBrowser(name);
+  nodeOutcomes: {[key: string]: VectorOutcome},
+  nodePixels: {[key: string]: CanvasDecode}
+): Promise<BrowserResult> {
+  if (name === 'firefox' && process.env.FIREFOX_BIN !== undefined) {
+    return runInFirefoxWebDriver(
+      fixtureHex,
+      sharedJavaScript,
+      nodeOutcomes,
+      nodePixels
+    );
+  }
+  if (name === 'webkit' && process.env.WEBKIT_PREVIOUS === '1') {
+    return runInPreviousWebKit(
+      fixtureHex,
+      sharedJavaScript,
+      nodeOutcomes,
+      nodePixels
+    );
+  }
+  const browser = await launchPlaywrightBrowser(name);
   try {
     const page = await browser.newPage();
     const pageErrors: Array<string> = [];
     page.on('pageerror', (error) => pageErrors.push(String(error)));
     const html = browserPageHtml(fixtureHex);
     await page.route('**/*', async (route) => {
-      const url = new URL(route.request().url());
-      if (url.origin !== 'http://verification.test') {
+      const fulfilled = resolvePlaywrightRoute(
+        new URL(route.request().url()),
+        html,
+        sharedJavaScript
+      );
+      if (fulfilled === null) {
         await route.abort();
         return;
       }
-      if (url.pathname === '/') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'text/html',
-          body: html,
-        });
-        return;
-      }
-      if (url.pathname === '/harness/vectors.js') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'text/javascript',
-          body: sharedJavaScript,
-        });
-        return;
-      }
-      if (url.pathname.startsWith('/dist/')) {
-        const requested = decodeURIComponent(
-          url.pathname.slice('/dist/'.length)
-        );
-        if (
-          requested.length === 0 ||
-          requested.includes('/') ||
-          requested.includes('\\') ||
-          requested.includes('..')
-        ) {
-          await route.fulfill({status: 404, body: ''});
-          return;
-        }
-        const file = join(DIST_DIRECTORY, requested);
-        if (!existsSync(file)) {
-          await route.fulfill({status: 404, body: ''});
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: requested.endsWith('.js')
-            ? 'text/javascript'
-            : 'application/octet-stream',
-          body: readFileSync(file),
-        });
-        return;
-      }
-      await route.fulfill({status: 404, body: ''});
+      await route.fulfill(fulfilled);
     });
-    await page.goto('http://verification.test/', {waitUntil: 'load'});
+    await page.goto('http://localhost/', {waitUntil: 'load'});
     await page.waitForFunction('globalThis.__RESULT !== undefined', undefined, {
-      timeout: 60_000,
+      timeout: 120_000,
     });
     const rawResult: unknown = await page.evaluate('globalThis.__RESULT');
-    const result = parseBrowserResult(rawResult);
-    if (!result.ok) {
-      throw new Error(`Browser ${name} failed: ${result.error}`);
-    }
     if (pageErrors.length > 0) {
       throw new Error(`Browser ${name} reported: ${pageErrors.join('; ')}`);
     }
-    const browserOutcomes = verifyOutcomes(result.result, `Browser ${name}`);
+    const canvas = verifyBrowserPageResult(
+      name,
+      rawResult,
+      nodeOutcomes,
+      nodePixels
+    );
+    const version = browser.version();
+    verifyBrowserPin(name, version);
+    return {name, version, canvas};
+  } finally {
+    await browser.close();
+  }
+}
+
+async function runInPreviousWebKit(
+  fixtureHex: {[key: string]: string},
+  sharedJavaScript: string,
+  nodeOutcomes: {[key: string]: VectorOutcome},
+  nodePixels: {[key: string]: CanvasDecode}
+): Promise<BrowserResult> {
+  const browser = await webkitPrevious.launch();
+  try {
+    const page = await browser.newPage();
+    const pageErrors: Array<string> = [];
+    page.on('pageerror', (error) => pageErrors.push(String(error)));
+    const html = browserPageHtml(fixtureHex);
+    await page.route('**/*', async (route) => {
+      const fulfilled = resolvePlaywrightRoute(
+        new URL(route.request().url()),
+        html,
+        sharedJavaScript
+      );
+      if (fulfilled === null) {
+        await route.abort();
+        return;
+      }
+      await route.fulfill(fulfilled);
+    });
+    await page.goto('http://localhost/', {waitUntil: 'load'});
+    await page.waitForFunction('globalThis.__RESULT !== undefined', undefined, {
+      timeout: 120_000,
+    });
+    const rawResult: unknown = await page.evaluate('globalThis.__RESULT');
+    if (pageErrors.length > 0) {
+      throw new Error(`Browser webkit reported: ${pageErrors.join('; ')}`);
+    }
+    const canvas = verifyBrowserPageResult(
+      'webkit',
+      rawResult,
+      nodeOutcomes,
+      nodePixels
+    );
+    const version = browser.version();
+    verifyBrowserPin('webkit', version);
+    return {name: 'webkit', version, canvas};
+  } finally {
+    await browser.close();
+  }
+}
+
+function startPageServer(
+  fixtureHex: {[key: string]: string},
+  sharedJavaScript: string
+): Promise<{url: string; close: () => Promise<void>}> {
+  const html = browserPageHtml(fixtureHex);
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === '/') {
+      response.writeHead(200, {'content-type': 'text/html'});
+      response.end(html);
+      return;
+    }
+    if (url.pathname === '/harness/vectors.js') {
+      response.writeHead(200, {'content-type': 'text/javascript'});
+      response.end(sharedJavaScript);
+      return;
+    }
+    if (url.pathname.startsWith('/dist/')) {
+      const requested = decodeURIComponent(url.pathname.slice('/dist/'.length));
+      if (
+        requested.length === 0 ||
+        requested.includes('/') ||
+        requested.includes('\\') ||
+        requested.includes('..')
+      ) {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
+      const file = join(DIST_DIRECTORY, requested);
+      if (!existsSync(file)) {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
+      response.writeHead(200, {
+        'content-type': requested.endsWith('.js')
+          ? 'text/javascript'
+          : 'application/octet-stream',
+      });
+      response.end(readFileSync(file));
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        reject(new Error('Could not determine the page server port.'));
+        return;
+      }
+      resolve({
+        url: `http://127.0.0.1:${String(address.port)}/`,
+        close: () =>
+          new Promise<void>((closeResolve) => {
+            server.close(() => closeResolve());
+          }),
+      });
+    });
+  });
+}
+
+function findFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createNetServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        reject(new Error('Could not determine a free port.'));
+        return;
+      }
+      const port = address.port;
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(port);
+      });
+    });
+  });
+}
+
+async function waitForDriver(baseUrl: string, deadline: number): Promise<void> {
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`${baseUrl}/status`);
+      if (response.ok) {
+        return;
+      }
+    } catch {
+      // The driver is still starting.
+    }
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 100);
+    });
+  }
+  throw new Error('geckodriver did not become ready.');
+}
+
+async function postJson(
+  url: string,
+  body: unknown
+): Promise<{[key: string]: JsonValue}> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(
+      `WebDriver ${url} failed (${String(response.status)}): ${text}`
+    );
+  }
+  const parsed = parseJson(text);
+  if (!isJsonObject(parsed)) {
+    throw new Error(`WebDriver ${url} returned a non-object response.`);
+  }
+  return parsed;
+}
+
+async function runInFirefoxWebDriver(
+  fixtureHex: {[key: string]: string},
+  sharedJavaScript: string,
+  nodeOutcomes: {[key: string]: VectorOutcome},
+  nodePixels: {[key: string]: CanvasDecode}
+): Promise<BrowserResult> {
+  const firefoxBinary = process.env.FIREFOX_BIN;
+  if (firefoxBinary === undefined) {
+    throw new Error('FIREFOX_BIN is required for the stock Firefox runner.');
+  }
+  const geckoDriver = process.env.GECKODRIVER_PATH ?? 'geckodriver';
+  const versionResult = spawnSync(geckoDriver, ['--version'], {
+    encoding: 'utf8',
+  });
+  if (versionResult.status !== 0) {
+    throw new Error(
+      `geckodriver --version failed: ${versionResult.stderr ?? ''}`
+    );
+  }
+  const driverLine = versionResult.stdout.split(/\r?\n/)[0]?.trim() ?? '';
+  if (!driverLine.startsWith(`geckodriver ${PINNED_RUNTIMES.geckodriver}`)) {
+    throw new Error(
+      `${driverLine || 'Unknown geckodriver version'} does not match pinned ${PINNED_RUNTIMES.geckodriver}.`
+    );
+  }
+  const port = await findFreePort();
+  const pageServer = await startPageServer(fixtureHex, sharedJavaScript);
+  const driverLogs: Array<string> = [];
+  const driverProcess = spawn(
+    geckoDriver,
+    ['--host', '127.0.0.1', '--port', String(port)],
+    {stdio: ['ignore', 'ignore', 'pipe']}
+  );
+  driverProcess.stderr.on('data', (chunk) => {
+    driverLogs.push(String(chunk));
+  });
+  const baseUrl = `http://127.0.0.1:${String(port)}`;
+  let sessionId: string | undefined;
+  try {
+    await waitForDriver(baseUrl, Date.now() + 30_000);
+    const session = await postJson(`${baseUrl}/session`, {
+      capabilities: {
+        alwaysMatch: {
+          browserName: 'firefox',
+          'moz:firefoxOptions': {
+            binary: firefoxBinary,
+            args: ['-headless'],
+          },
+        },
+      },
+    });
+    const sessionValue = session.value;
+    if (!isJsonObject(sessionValue)) {
+      throw new Error('WebDriver returned no session.');
+    }
+    if (typeof sessionValue.sessionId !== 'string') {
+      throw new Error('WebDriver returned no session id.');
+    }
+    sessionId = sessionValue.sessionId;
+    const capabilities = isJsonObject(sessionValue.capabilities)
+      ? sessionValue.capabilities
+      : {};
+    const version =
+      typeof capabilities.browserVersion === 'string'
+        ? capabilities.browserVersion
+        : '';
+    await postJson(`${baseUrl}/session/${sessionId}/url`, {
+      url: pageServer.url,
+    });
+    let rawResult: JsonValue | undefined;
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline) {
+      const response = await postJson(
+        `${baseUrl}/session/${sessionId}/execute/sync`,
+        {
+          script:
+            'return globalThis.__RESULT === undefined ? null : globalThis.__RESULT;',
+          args: [],
+        }
+      );
+      if (response.value !== null && response.value !== undefined) {
+        rawResult = response.value;
+        break;
+      }
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 100);
+      });
+    }
+    if (rawResult === undefined) {
+      throw new Error('Firefox did not return a result before the timeout.');
+    }
+    const result = parseBrowserResult(rawResult);
+    if (!result.ok) {
+      throw new Error(`Browser firefox failed: ${result.error}`);
+    }
+    const firefoxOutcomes = verifyOutcomes(result.result, 'Browser firefox');
     for (const vector of VECTORS) {
       deepStrictEqual(
-        browserOutcomes[vector.id]!.result,
+        firefoxOutcomes[vector.id]!.result,
         nodeOutcomes[vector.id]!.result
       );
     }
-    return {name, version: browser.version()};
+    const canvas = verifyCanvas('Browser firefox', result.canvas, nodePixels);
+    verifyBrowserPin('firefox', version);
+    return {name: 'firefox', version, canvas};
+  } catch (error) {
+    throw new Error(
+      `${errorMessage(error)}\n${driverLogs.join('').slice(-4096)}`,
+      {cause: error}
+    );
   } finally {
-    await browser.close();
+    if (sessionId !== undefined) {
+      await fetch(`${baseUrl}/session/${sessionId}`, {method: 'DELETE'}).catch(
+        () => undefined
+      );
+    }
+    driverProcess.kill();
+    await pageServer.close();
   }
 }
 
@@ -381,11 +851,25 @@ function runInNodeRuntime(
 }
 
 async function main(): Promise<void> {
+  verifyNodePin(process.version);
   const {browsers, nodeBinaries} = parseArguments();
-  const fixtureHex = loadFixtureHex();
+  const {fixtureHex, fixturePaths} = loadFixtureData();
   const fixtures: Record<string, Uint8Array> = {};
   for (const [id, hex] of Object.entries(fixtureHex)) {
     fixtures[id] = fromHex(hex);
+  }
+  const nodePixels: {[key: string]: CanvasDecode} = {};
+  for (const id of PIXEL_FIXTURE_IDS) {
+    const fixturePath = fixturePaths[id];
+    if (fixturePath === undefined) {
+      throw new Error(`Pixel fixture ${id} has no committed file.`);
+    }
+    const decoded = await decodeWithSharp(fixturePath);
+    nodePixels[id] = {
+      width: decoded.width,
+      height: decoded.height,
+      pixelSha256: decoded.pixelSha256,
+    };
   }
   const entries = await loadBuiltEntries();
   const nodeOutcomesList = await runVectors(entries, fixtures);
@@ -395,10 +879,16 @@ async function main(): Promise<void> {
     {mode: 'strip'}
   );
 
-  const browserResults: Array<{name: string; version: string}> = [];
+  const browserResults: Array<BrowserResult> = [];
   for (const name of browsers) {
     browserResults.push(
-      await runInBrowser(name, fixtureHex, sharedJavaScript, nodeOutcomes)
+      await runInBrowser(
+        name,
+        fixtureHex,
+        sharedJavaScript,
+        nodeOutcomes,
+        nodePixels
+      )
     );
   }
 
@@ -411,16 +901,15 @@ async function main(): Promise<void> {
     if (versionResult.status !== 0) {
       throw new Error(`Node binary ${binary} failed: ${versionResult.stderr}`);
     }
+    const version = versionResult.stdout.trim();
+    verifyNodePin(version);
     const outcomes = runInNodeRuntime(
       binary,
       fixtureHex,
       sharedJavaScript,
       index
     );
-    const runtimeOutcomes = verifyOutcomes(
-      outcomes,
-      `Node ${versionResult.stdout.trim()}`
-    );
+    const runtimeOutcomes = verifyOutcomes(outcomes, `Node ${version}`);
     for (const vector of VECTORS) {
       deepStrictEqual(
         runtimeOutcomes[vector.id]!.result,
@@ -428,7 +917,7 @@ async function main(): Promise<void> {
       );
     }
     nodeRuntimeResults.push({
-      version: versionResult.stdout.trim(),
+      version,
       binary,
     });
   }
@@ -442,7 +931,8 @@ async function main(): Promise<void> {
           id: vector.id,
           description: vector.description,
         })),
-        fixtures: VECTOR_FIXTURE_IDS,
+        fixtures: [...new Set([...VECTOR_FIXTURE_IDS, ...PIXEL_FIXTURE_IDS])],
+        pixels: nodePixels,
         browsers: browserResults,
         nodeRuntimes: nodeRuntimeResults,
       },

@@ -9,17 +9,26 @@ dependency.
 Run from the repository root after `pnpm install`:
 
 - `vp run ready` — repository format, lint, type, test and build check.
-- `pnpm --dir tools/verification run readers` — run ExifTool, sharp/libjpeg-turbo,
-  the official C2PA SDK and OpenSSL over the committed JPEG corpus and report
-  each pinned tool version with its result.
+- `pnpm --dir tools/verification run readers` — run ExifTool,
+  sharp/libjpeg-turbo, Pillow/libjpeg-turbo, the official C2PA SDK and OpenSSL
+  over the committed JPEG corpus, report each pinned tool version with its
+  result, and compare sharp and Pillow decoded pixels.
 - `pnpm --dir tools/verification run vectors` — run the shared public-API
-  vectors against the built package in Node and in Chromium, Firefox, WebKit,
-  Chrome and Edge. Install the pinned browser engines once with
-  `pnpm --dir tools/verification exec playwright install chromium firefox webkit`;
-  Chrome and Edge use their installed channels. Pass
-  `--browsers=chromium,firefox,webkit` or
-  `--node-bin=<path-to-node>` by invoking
+  vectors against the built package in Node and the selected pinned Chrome,
+  Edge, Firefox and WebKit version, decode the pixel fixtures through browser
+  canvas, and compare those pixels with the sharp oracle.
+  `.github/workflows/ci.yml` runs the current and previous pinned versions.
+  The process must be pinned Node 22.18.0 or 26.15.1; `--node-bin=<path>` runs
+  the second pinned Node.
+  Pass `--browsers=chrome,msedge,firefox,webkit` (or a subset) by invoking
   `pnpm --dir tools/verification exec vpx ./src/vectors-cli.ts ...`.
+- Browser binaries are selected by environment: `CHROME_BIN` (Chrome for
+  Testing build), `MSEDGE_BIN` (Edge build), `FIREFOX_BIN` plus
+  `GECKODRIVER_PATH` (stock Firefox + geckodriver for the previous Firefox),
+  and `WEBKIT_PREVIOUS=1` (Playwright WebKit 26.6 from the pinned previous
+  Playwright package). Without overrides the harness uses the installed Chrome
+  or Edge channel and Playwright Firefox/WebKit; every reported version must be
+  one of the pinned versions in `src/pins.ts`.
 - `pnpm --dir tools/verification run consumer` — build, pack, install the
   tarball into a temp consumer, and check ESM, CJS and strict declarations for
   `.`, `./images` and `./documents`.
@@ -33,17 +42,20 @@ Run from the repository root after `pnpm install`:
   the gitignored `.temp/verification-venv` from
   `python/requirements.txt`. Unsigned outputs are deterministic; C2PA outputs
   are not byte-reproducible because the manifest label and ECDSA signature
-  change, so the committed files and their ledger hashes are authoritative.
+  change; the committed camera/phone samples are upstream files with recorded
+  provenance. The committed bytes and ledger hashes are authoritative.
 
 ## Pinned tools
 
-Versions live in `package.json`, `python/requirements.txt` and `src/pins.ts`.
-The C2PA credentials under `fixtures/c2pa/` are synthetic test-only keys; they
-are never used by the library or published.
+Versions live in `package.json`, `python/requirements.txt`, `src/pins.ts`
+(`PINNED_TOOLS` and `PINNED_RUNTIMES`) and `.github/workflows/ci.yml`. The C2PA
+credentials under `fixtures/c2pa/` are synthetic test-only keys; they are never
+used by the library or published.
 
 ## Layout
 
-- `src/readers.ts` — ExifTool, sharp, C2PA SDK and OpenSSL adapters.
+- `src/readers.ts` — ExifTool, sharp, Pillow, C2PA SDK and OpenSSL adapters.
+- `python/decode_pixels.py` — Pillow RGB pixel decode with EXIF orientation.
 - `src/fixtures.ts` — ledger loading; fixture builders live in
   `packages/library/test/fixtures/generators.ts` and `fixtures/files/`.
 - `src/shared/vectors.ts` — the Node/browser-shared public-API vectors.

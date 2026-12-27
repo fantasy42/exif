@@ -1,5 +1,10 @@
 import type {JsonValue} from './json.ts';
-import type {C2paRead, OpenSslCertificateRead, SharpDecode} from './readers.ts';
+import type {
+  C2paRead,
+  OpenSslCertificateRead,
+  PillowDecode,
+  SharpDecode,
+} from './readers.ts';
 
 import {join} from 'node:path';
 
@@ -7,6 +12,7 @@ import {REPOSITORY_ROOT, loadFixtures} from './fixtures.ts';
 import {errorMessage} from './json.ts';
 import {PINNED_TOOLS} from './pins.ts';
 import {
+  decodeWithPillow,
   decodeWithSharp,
   readCertificateWithOpenSsl,
   readWithC2pa,
@@ -39,6 +45,7 @@ interface FixtureReport {
   path: string | undefined;
   exiftool: ExifToolSummary | ToolError;
   sharp: SharpDecode | ToolError;
+  pillow: PillowDecode | ToolError;
   c2pa: C2paRead;
 }
 
@@ -85,6 +92,7 @@ async function main(): Promise<void> {
   const fixtureReports: Array<FixtureReport> = [];
   let reportedExifToolVersion: string | undefined;
   let reportedSharp: ReturnType<typeof sharpVersions> | undefined;
+  let reportedPillow: {version: string; libjpegTurbo: string} | undefined;
   let reportedC2paVersion: string | undefined;
 
   for (const fixture of fileFixtures) {
@@ -115,6 +123,20 @@ async function main(): Promise<void> {
         error
       );
     }
+    let pillowReport: PillowDecode | ToolError;
+    try {
+      pillowReport = await decodeWithPillow(fixture.filePath!);
+      reportedPillow ??= {
+        version: pillowReport.version,
+        libjpegTurbo: pillowReport.libjpegTurbo,
+      };
+    } catch (error) {
+      pillowReport = errorSummary(
+        'Pillow (libjpeg-turbo)',
+        reportedPillow?.version ?? 'unknown',
+        error
+      );
+    }
     const c2pa = await readWithC2pa(fixture.filePath!);
     reportedC2paVersion ??= c2pa.version;
     fixtureReports.push({
@@ -122,6 +144,7 @@ async function main(): Promise<void> {
       path: fixture.record.path,
       exiftool,
       sharp: sharpReport,
+      pillow: pillowReport,
       c2pa,
     });
   }
@@ -151,6 +174,38 @@ async function main(): Promise<void> {
       `@contentauth/c2pa-node ${reportedC2paVersion} does not match pinned ${PINNED_TOOLS.c2paNode}.`
     );
   }
+  if (reportedPillow === undefined) {
+    pinErrors.push('Pillow version unavailable.');
+  } else {
+    if (reportedPillow.version !== PINNED_TOOLS.pillow) {
+      pinErrors.push(
+        `Pillow ${reportedPillow.version} does not match pinned ${PINNED_TOOLS.pillow}.`
+      );
+    }
+    if (reportedPillow.libjpegTurbo !== PINNED_TOOLS.libjpegTurbo) {
+      pinErrors.push(
+        `libjpeg-turbo ${reportedPillow.libjpegTurbo} does not match pinned ${PINNED_TOOLS.libjpegTurbo}.`
+      );
+    }
+  }
+  const pixelErrors: Array<string> = [];
+  for (const fixture of fixtureReports) {
+    if (
+      !('pixelSha256' in fixture.sharp) ||
+      !('pixelSha256' in fixture.pillow)
+    ) {
+      continue;
+    }
+    if (
+      fixture.sharp.pixelSha256 !== fixture.pillow.pixelSha256 ||
+      fixture.sharp.width !== fixture.pillow.width ||
+      fixture.sharp.height !== fixture.pillow.height
+    ) {
+      pixelErrors.push(
+        `Fixture ${fixture.id} decoded differently by sharp and Pillow.`
+      );
+    }
+  }
 
   const certificate: OpenSslCertificateRead = readCertificateWithOpenSsl(
     join(
@@ -162,6 +217,11 @@ async function main(): Promise<void> {
       'test-signer-cert.pem'
     )
   );
+  if (!certificate.version.startsWith(PINNED_TOOLS.openssl)) {
+    pinErrors.push(
+      `OpenSSL ${certificate.version} does not match pinned ${PINNED_TOOLS.openssl}.`
+    );
+  }
 
   const report = {
     runtime: {node: process.version},
@@ -169,21 +229,25 @@ async function main(): Promise<void> {
       exiftool: PINNED_TOOLS.exiftool,
       libvips: PINNED_TOOLS.libvips,
       sharp: PINNED_TOOLS.sharp,
+      pillow: PINNED_TOOLS.pillow,
+      libjpegTurbo: PINNED_TOOLS.libjpegTurbo,
       c2paNode: PINNED_TOOLS.c2paNode,
       openssl: PINNED_TOOLS.openssl,
     },
     tools: {
       exiftool: {version: reportedExifToolVersion},
       sharp: reportedSharp,
+      pillow: reportedPillow,
       c2paNode: {version: reportedC2paVersion},
       openssl: {version: certificate.version},
     },
     fixtures: fixtureReports,
     certificate,
+    pixelErrors,
     pinErrors,
   };
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  if (pinErrors.length > 0) {
+  if (pinErrors.length > 0 || pixelErrors.length > 0) {
     process.exitCode = 1;
   }
 }

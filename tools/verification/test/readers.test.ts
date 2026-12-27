@@ -7,6 +7,7 @@ import {describe, expect, test} from 'vite-plus/test';
 import {REPOSITORY_ROOT, loadFixtures} from '../src/fixtures.ts';
 import {PINNED_TOOLS} from '../src/pins.ts';
 import {
+  decodeWithPillow,
   decodeWithSharp,
   extractExifToolBinary,
   findOpenSsl,
@@ -32,9 +33,9 @@ function fixturePath(id: string): string {
 describe('fixture ledger loading', () => {
   test('loads all committed and generated fixtures without ledger errors', () => {
     expect(loaded.errors).toEqual([]);
-    expect(loaded.fixtures).toHaveLength(10);
+    expect(loaded.fixtures).toHaveLength(13);
     expect(loaded.fixtures.filter((fixture) => fixture.filePath).length).toBe(
-      8
+      11
     );
     for (const id of [
       'jpeg-baseline-plain',
@@ -45,6 +46,9 @@ describe('fixture ledger loading', () => {
       'jpeg-c2pa-capture-signed',
       'jpeg-malformed-truncated-exif',
       'jpeg-trailing-residue',
+      'jpeg-camera-canon-eos-600d',
+      'jpeg-phone-iphone-7-plus',
+      'jpeg-imagemagick-photo',
     ]) {
       expect(byId.get(id)?.record.variant).toMatch(/^jpeg-1-/);
       expect(byId.get(id)?.record.exercises.length).toBeGreaterThan(0);
@@ -164,15 +168,19 @@ describe('libjpeg-turbo (sharp) oracle', () => {
     ];
     const hashes = await Promise.all(
       ids.map(
-        async (id) => (await decodeWithSharp(fixturePath(id))).pixelSha256
+        async (id) =>
+          (await decodeWithSharp(fixturePath(id), {applyOrientation: false}))
+            .pixelSha256
       )
     );
     expect(new Set(hashes).size).toBe(1);
     const progressive = await decodeWithSharp(
-      fixturePath('jpeg-progressive-xmp-iptc-com')
+      fixturePath('jpeg-progressive-xmp-iptc-com'),
+      {applyOrientation: false}
     );
     const progressiveCapture = await decodeWithSharp(
-      fixturePath('jpeg-c2pa-capture-signed')
+      fixturePath('jpeg-c2pa-capture-signed'),
+      {applyOrientation: false}
     );
     expect(progressive.pixelSha256).toBe(progressiveCapture.pixelSha256);
     expect(progressive.pixelSha256).not.toBe(hashes[0]);
@@ -181,6 +189,40 @@ describe('libjpeg-turbo (sharp) oracle', () => {
   test('rejects the truncated JPEG instead of decoding an image', async () => {
     await expect(
       decodeWithSharp(fixturePath('jpeg-malformed-truncated-exif'))
+    ).rejects.toThrow();
+  });
+});
+
+describe('Pillow (libjpeg-turbo) oracle', () => {
+  test('reports its pinned versions and decodes the fixture dimensions', async () => {
+    const decoded = await decodeWithPillow(fixturePath('jpeg-baseline-plain'));
+    expect(decoded.version).toBe(PINNED_TOOLS.pillow);
+    expect(decoded.libjpegTurbo).toBe(PINNED_TOOLS.libjpegTurbo);
+    expect(decoded.width).toBe(64);
+    expect(decoded.height).toBe(48);
+    expect(decoded.channels).toBe(3);
+  });
+
+  test('decodes the same pixels as sharp for every committed JPEG', async () => {
+    const committed = loaded.fixtures.filter(
+      (fixture) =>
+        fixture.filePath !== undefined &&
+        fixture.record.id !== 'jpeg-malformed-truncated-exif'
+    );
+    for (const fixture of committed) {
+      const [sharp, pillow] = await Promise.all([
+        decodeWithSharp(fixture.filePath!),
+        decodeWithPillow(fixture.filePath!),
+      ]);
+      expect(pillow.pixelSha256, fixture.record.id).toBe(sharp.pixelSha256);
+      expect(pillow.width, fixture.record.id).toBe(sharp.width);
+      expect(pillow.height, fixture.record.id).toBe(sharp.height);
+    }
+  }, 60_000);
+
+  test('rejects the truncated JPEG instead of decoding an image', async () => {
+    await expect(
+      decodeWithPillow(fixturePath('jpeg-malformed-truncated-exif'))
     ).rejects.toThrow();
   });
 });

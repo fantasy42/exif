@@ -8,6 +8,7 @@ import {
 } from '../../../packages/library/src/index.ts';
 import {loadFixtures} from '../src/fixtures.ts';
 import {
+  PIXEL_FIXTURE_IDS,
   VECTORS,
   VECTOR_FIXTURE_IDS,
   runVectors,
@@ -48,7 +49,7 @@ test('shared vector definitions match their expected results in Node', async () 
 test('vector ids and fixture ids are unique and present in the ledger', () => {
   expect(new Set(VECTORS.map((vector) => vector.id)).size).toBe(VECTORS.length);
   const loaded = loadFixtures();
-  for (const id of VECTOR_FIXTURE_IDS) {
+  for (const id of [...VECTOR_FIXTURE_IDS, ...PIXEL_FIXTURE_IDS]) {
     expect(
       loaded.fixtures.some((fixture) => fixture.record.id === id),
       id

@@ -13,6 +13,8 @@ import {Builder, LocalSigner} from '@contentauth/c2pa-node';
 import {exiftoolPath} from 'exiftool-vendored';
 import sharp from 'sharp';
 
+import {findPython} from './python.ts';
+
 const HERE = import.meta.dirname;
 const REPOSITORY_ROOT = resolve(HERE, '..', '..', '..');
 const TEMP_DIRECTORY = join(REPOSITORY_ROOT, '.temp', 'fixture-build');
@@ -37,31 +39,6 @@ interface Segment {
   payloadStart: number;
   payloadEnd: number;
   end: number;
-}
-
-function findPython(): string {
-  const candidates = [
-    process.env.VERIFICATION_PYTHON,
-    join(
-      REPOSITORY_ROOT,
-      '.temp',
-      'verification-venv',
-      'Scripts',
-      'python.exe'
-    ),
-    join(REPOSITORY_ROOT, '.temp', 'verification-venv', 'bin', 'python'),
-    'python3',
-    'python',
-  ].filter((candidate): candidate is string => Boolean(candidate));
-  for (const candidate of candidates) {
-    const result = spawnSync(candidate, ['--version'], {encoding: 'utf8'});
-    if (result.status === 0) {
-      return candidate;
-    }
-  }
-  throw new Error(
-    'Pillow base-image generation needs Python; set VERIFICATION_PYTHON.'
-  );
 }
 
 function run(

@@ -181,6 +181,60 @@
         "stale trailing JPEG carries EXIF Make STALE-GENERATION-TOKEN, Model Old Generation Camera and UserComment stale metadata copy",
         "trailing residue is not another live image and must be removed by clean"
       ]
+    },
+    {
+      "id": "jpeg-camera-canon-eos-600d",
+      "path": "files/jpeg-camera-canon-eos-600d.jpg",
+      "source": "Wikimedia Commons File:Tang Stone Pillar.jpg by Gary Todd, committed unmodified: https://commons.wikimedia.org/wiki/File:Tang_Stone_Pillar.jpg",
+      "license": "CC0 1.0 Universal (public domain dedication)",
+      "permission": "CC0 dedication by the author; museum object only, no personal content",
+      "sha256": "784fa09053adfa18afb319cb7b738ff01a36cdc1836aa5d9281b7f7bd47a98c6",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman",
+      "producer": "Canon EOS 600D; Microsoft Windows Photo Gallery 6.0.6001.18000",
+      "synthetic": false,
+      "exercises": [
+        "real 3456x5184 camera original with Canon MakerNote and CanonCustom tags",
+        "EXIF IFD0, ExifIFD, InteropIFD and the 3520-byte IFD1 thumbnail",
+        "camera Make/Model/Software, exposure 1/80 f/5.6 ISO 100, 28mm EF-S lens",
+        "XMP xmp/microsoft/tiff groups; no GPS"
+      ]
+    },
+    {
+      "id": "jpeg-phone-iphone-7-plus",
+      "path": "files/jpeg-phone-iphone-7-plus.jpg",
+      "source": "Wikimedia Commons File:Hollywood Library by Frank Gehry in Hollywood, CA on 6-2-2019.jpg by Saf209, committed unmodified: https://commons.wikimedia.org/wiki/File:Hollywood_Library_by_Frank_Gehry_in_Hollywood,_CA_on_6-2-2019.jpg",
+      "license": "Public domain dedication on Wikimedia Commons",
+      "permission": "Released into the public domain by the author; architecture only, no personal content",
+      "sha256": "7d03dcad793153cd511f273fff3283a09a430dfed3915183177b3a40fc6d9389",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman",
+      "producer": "Apple iPhone 7 Plus; Photos 4.0",
+      "synthetic": false,
+      "exercises": [
+        "real 3926x2947 phone original with Apple MakerNote and dual-camera lens metadata",
+        "Make Apple, Model iPhone 7 Plus, Software Photos 4.0, f/1.8 1/2591 ISO 20 4mm",
+        "XMP-x/xmp/photoshop groups and APP13 IPTC with an IPTC digest",
+        "baseline 8-bit Huffman scan without GPS"
+      ]
+    },
+    {
+      "id": "jpeg-imagemagick-photo",
+      "path": "files/jpeg-imagemagick-photo.jpg",
+      "source": "ImageMagick 7.1.2-39 resized and re-encoded jpeg-phone-iphone-7-plus at 1600x1200 quality 86, then ExifTool 13.69 wrote the fixture metadata",
+      "license": "Public domain dedication on Wikimedia Commons (source photograph by Saf209)",
+      "permission": "Public domain source; architecture only, no personal content",
+      "sha256": "2e3ad9966b844793ee83af327101076eb7fd47c1fde77529eba4e7abab7ea5f9",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman",
+      "producer": "ImageMagick 7.1.2-39 (JPEG encode) + ExifTool 13.69 (metadata)",
+      "synthetic": false,
+      "exercises": [
+        "ImageMagick-produced 1599x1200 baseline JPEG",
+        "orientation 6, Make ImageMagick Fixture, Model Magick Photo, Software ImageMagick 7.1.2-39",
+        "EXIF, XMP description, Photoshop IPTC and a COM comment",
+        "retains the source phone lens fields while changing producer metadata"
+      ]
     }
   ]
 }

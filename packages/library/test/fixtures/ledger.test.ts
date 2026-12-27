@@ -28,6 +28,9 @@ test('every fixture has a complete record and matches its deterministic source',
     'jpeg-c2pa-capture-signed',
     'jpeg-malformed-truncated-exif',
     'jpeg-trailing-residue',
+    'jpeg-camera-canon-eos-600d',
+    'jpeg-phone-iphone-7-plus',
+    'jpeg-imagemagick-photo',
   ]);
 });
 

@@ -6,9 +6,11 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync, readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {join} from 'node:path';
 import sharp from 'sharp';
 
 import {errorMessage, isJsonObject, parseJson} from './json.ts';
+import {findPython} from './python.ts';
 
 export interface ExifToolRead {
   tool: 'exiftool';
@@ -28,6 +30,21 @@ export interface SharpDecode {
   height: number;
   channels: number;
   pixelSha256: string;
+}
+
+export interface PillowDecode {
+  tool: 'Pillow (libjpeg-turbo)';
+  version: string;
+  libjpegTurbo: string;
+  command: string;
+  width: number;
+  height: number;
+  channels: number;
+  pixelSha256: string;
+}
+
+export interface DecodeOptions {
+  applyOrientation?: boolean;
 }
 
 export interface C2paAction {
@@ -142,21 +159,25 @@ export async function extractExifToolBinary(
   return new Uint8Array(result.stdout);
 }
 
-export async function decodeWithSharp(filePath: string): Promise<SharpDecode> {
-  const {data, info} = await sharp(filePath, {
+export async function decodeWithSharp(
+  filePath: string,
+  options: DecodeOptions = {}
+): Promise<SharpDecode> {
+  let pipeline = sharp(filePath, {
     failOn: 'error',
     limitInputPixels: 100_000_000,
-  })
-    .removeAlpha()
-    .raw()
-    .toBuffer({resolveWithObject: true});
+  }).removeAlpha();
+  if (options.applyOrientation !== false) {
+    pipeline = pipeline.rotate();
+  }
+  const {data, info} = await pipeline.raw().toBuffer({resolveWithObject: true});
   const versions = sharpVersions();
   return {
     tool: 'libjpeg-turbo (sharp)',
     version: versions.version,
     libvips: versions.libvips,
     codec: versions.codec,
-    command: `sharp(${filePath}).removeAlpha().raw()`,
+    command: `sharp(${filePath})${options.applyOrientation === false ? '' : '.rotate()'}.removeAlpha().raw()`,
     width: info.width,
     height: info.height,
     channels: info.channels,
@@ -173,6 +194,46 @@ export function sharpVersions(): {
     version: sharp.versions.sharp,
     libvips: sharp.versions.vips,
     codec: sharp.versions.mozjpeg ?? 'unknown',
+  };
+}
+
+export async function decodeWithPillow(
+  filePath: string,
+  options: DecodeOptions = {}
+): Promise<PillowDecode> {
+  const python = findPython();
+  const script = join(import.meta.dirname, '..', 'python', 'decode_pixels.py');
+  const args = [script, filePath];
+  if (options.applyOrientation === false) {
+    args.push('--ignore-orientation');
+  }
+  const result = spawnSync(python, args, {encoding: 'utf8'});
+  if (result.status !== 0) {
+    throw new Error(
+      `Pillow decode failed: ${outputText(result.stderr) || outputText(result.stdout)}`
+    );
+  }
+  const parsed = parseJson(result.stdout);
+  if (
+    !isJsonObject(parsed) ||
+    typeof parsed.pillow !== 'string' ||
+    typeof parsed.libjpegTurbo !== 'string' ||
+    typeof parsed.width !== 'number' ||
+    typeof parsed.height !== 'number' ||
+    typeof parsed.channels !== 'number' ||
+    typeof parsed.pixelSha256 !== 'string'
+  ) {
+    throw new Error('Pillow decode returned no usable pixel result.');
+  }
+  return {
+    tool: 'Pillow (libjpeg-turbo)',
+    version: parsed.pillow,
+    libjpegTurbo: parsed.libjpegTurbo,
+    command: `Pillow(${filePath})${options.applyOrientation === false ? '' : '.exif_transpose()'}.convert('RGB')`,
+    width: parsed.width,
+    height: parsed.height,
+    channels: parsed.channels,
+    pixelSha256: parsed.pixelSha256,
   };
 }
 

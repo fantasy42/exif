@@ -64,6 +64,14 @@ export interface VectorOutcome {
 
 export const VECTOR_FIXTURE_IDS = ['jpeg-baseline-exif-rich'] as const;
 
+export const PIXEL_FIXTURE_IDS = [
+  'jpeg-baseline-plain',
+  'jpeg-progressive-xmp-iptc-com',
+  'jpeg-camera-canon-eos-600d',
+  'jpeg-phone-iphone-7-plus',
+  'jpeg-imagemagick-photo',
+] as const;
+
 const UNSUPPORTED_MESSAGE =
   'No registered adapter recognises this input format.';
 
