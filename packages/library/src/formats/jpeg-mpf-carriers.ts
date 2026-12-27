@@ -76,20 +76,21 @@ function parseMpfEntryRecords(
     };
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const little = byteOrder === 'little';
   const records: Array<MpfImageRecord> = [];
   for (let index = 0; index < bytes.byteLength / 16; index += 1) {
     const offset = index * 16;
-    const attribute = view.getUint32(offset, false);
+    const attribute = view.getUint32(offset, little);
     records.push({
       index,
       attribute,
       typeCode: attribute & 0x00_ff_ff_ff,
       format: (attribute >>> 24) & 0x07,
       flags: (attribute >>> 27) & 0x1f,
-      length: view.getUint32(offset + 4, false),
-      start: view.getUint32(offset + 8, false),
-      dependent1: view.getUint16(offset + 12, false),
-      dependent2: view.getUint16(offset + 14, false),
+      length: view.getUint32(offset + 4, little),
+      start: view.getUint32(offset + 8, little),
+      dependent1: view.getUint16(offset + 12, little),
+      dependent2: view.getUint16(offset + 14, little),
       recordBytes: bytes.slice(offset, offset + 16),
     });
   }
@@ -139,11 +140,17 @@ export function processMpf(
   for (const diagnostic of graph.diagnostics) {
     draft.addDiagnostic({...diagnostic, subject, scope});
   }
-  let entryRecords: Array<MpfImageRecord> = [];
-  const recordEntries = new Map<number, Entry>();
-  for (const ifd of graph.ifds) {
+  interface EntryGroup {
+    ifdIndex: number;
+    records: Array<MpfImageRecord>;
+    entries: Array<Entry>;
+  }
+  const entryGroups: Array<EntryGroup> = [];
+  for (const [ifdIndex, ifd] of graph.ifds.entries()) {
+    const ifdPart = `ifd:${ifdIndex}`;
     for (const entry of ifd.entries) {
       if (entry.tag === 0xb0_02) {
+        const entryPart = `${ifdPart}:index:${entry.index}`;
         const parsedRecords = parseMpfEntryRecords(entry, graph.byteOrder);
         if (parsedRecords.error) {
           draft.addEntry({
@@ -151,6 +158,7 @@ export function processMpf(
             scope,
             family: 'container',
             key: 'container:MPF/MPEntry',
+            part: entryPart,
             raw: {
               type: 'jpeg.mpf.entry',
               data: null,
@@ -165,14 +173,14 @@ export function processMpf(
           });
           continue;
         }
-        entryRecords = parsedRecords.records;
+        const entries: Array<Entry> = [];
         for (const record of parsedRecords.records) {
           const recordEntry = draft.addEntry({
             subject,
             scope,
             family: 'container',
             key: 'container:MPF/MPEntry',
-            part: `index:${record.index}`,
+            part: `${entryPart}:record:${record.index}`,
             raw: {
               type: 'jpeg.mpf.entry',
               data: {
@@ -191,8 +199,13 @@ export function processMpf(
             editable: false,
             deletable: false,
           });
-          recordEntries.set(record.index, recordEntry);
+          entries.push(recordEntry);
         }
+        entryGroups.push({
+          ifdIndex,
+          records: parsedRecords.records,
+          entries,
+        });
         continue;
       }
       const decoded = decodeTiffEntryValue(entry, graph.byteOrder);
@@ -229,7 +242,7 @@ export function processMpf(
         scope,
         family: 'container',
         key: `container:MPF/0x${entry.tag.toString(16).toUpperCase().padStart(4, '0')}`,
-        part: `index:${entry.index}`,
+        part: `${ifdPart}:index:${entry.index}`,
         raw: rawValue,
         role: 'structure',
         editable: false,
@@ -241,6 +254,9 @@ export function processMpf(
       });
     }
   }
+  const primaryGroup = entryGroups.find((group) => group.ifdIndex === 0);
+  const entryRecords = primaryGroup?.records ?? [];
+  const recordEntries = primaryGroup?.entries ?? [];
   const mpEndianStart = options.payloadFileOffset + MPF_HEADER.length;
   for (const record of entryRecords) {
     if (record.index === 0) {
@@ -252,15 +268,13 @@ export function processMpf(
       record.start + record.length > fileBytes.byteLength ||
       !Number.isSafeInteger(record.start + record.length)
     ) {
-      recordEntries
-        .get(record.index)
-        ?.diagnostics.push(
-          warning(
-            'MPF_IMAGE_INVALID',
-            `MPF image ${record.index + 1} has an empty or out-of-bounds range.`,
-            {subject, scope}
-          )
-        );
+      recordEntries[record.index]?.diagnostics.push(
+        warning(
+          'MPF_IMAGE_INVALID',
+          `MPF image ${record.index + 1} has an empty or out-of-bounds range.`,
+          {subject, scope}
+        )
+      );
       continue;
     }
     const absoluteStart = mpEndianStart + record.start;
@@ -268,15 +282,13 @@ export function processMpf(
       absoluteStart < 0 ||
       absoluteStart + record.length > fileBytes.byteLength
     ) {
-      recordEntries
-        .get(record.index)
-        ?.diagnostics.push(
-          warning(
-            'MPF_IMAGE_INVALID',
-            `MPF image ${record.index + 1} offset is outside the file.`,
-            {subject, scope}
-          )
-        );
+      recordEntries[record.index]?.diagnostics.push(
+        warning(
+          'MPF_IMAGE_INVALID',
+          `MPF image ${record.index + 1} offset is outside the file.`,
+          {subject, scope}
+        )
+      );
       continue;
     }
     const imageBytes = fileBytes.slice(

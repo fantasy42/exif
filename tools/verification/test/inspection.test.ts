@@ -6,10 +6,14 @@ import type {
 } from '../../../packages/library/src/core/model.ts';
 import type {FieldId} from '../../../packages/library/src/core/registry.ts';
 
+import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {describe, expect, test} from 'vite-plus/test';
 
+import {parseJpeg} from '../../../packages/library/src/codecs/jpeg.ts';
+import {isUnknownRecord} from '../../../packages/library/src/core/unknown.ts';
 import {inspectJpeg} from '../../../packages/library/src/formats/jpeg-inspect.ts';
-import {loadFixtures} from '../src/fixtures.ts';
+import {REPOSITORY_ROOT, loadFixtures} from '../src/fixtures.ts';
 import {PINNED_TOOLS} from '../src/pins.ts';
 import {readWithExifToolNumeric} from '../src/readers.ts';
 
@@ -61,6 +65,45 @@ function occurrenceWithEntryKey(
 
 function entryMap(inspection: Inspection): Map<string, Entry> {
   return new Map(inspection.entries.map((entry) => [entry.id, entry]));
+}
+
+interface MpfRecordData {
+  type: number;
+  format: number;
+  flags: number;
+  length: number;
+  start: number;
+}
+
+function mpfRecords(inspection: Inspection): Array<MpfRecordData> {
+  const records: Array<MpfRecordData> = [];
+  for (const entry of inspection.entries) {
+    if (
+      entry.key !== 'container:MPF/MPEntry' ||
+      entry.raw.type !== 'jpeg.mpf.entry'
+    ) {
+      continue;
+    }
+    const data = entry.raw.data;
+    if (
+      !isUnknownRecord(data) ||
+      typeof data.type !== 'number' ||
+      typeof data.format !== 'number' ||
+      typeof data.flags !== 'number' ||
+      typeof data.length !== 'number' ||
+      typeof data.start !== 'number'
+    ) {
+      throw new Error('MPF entry has unexpected raw data.');
+    }
+    records.push({
+      type: data.type,
+      format: data.format,
+      flags: data.flags,
+      length: data.length,
+      start: data.start,
+    });
+  }
+  return records;
 }
 
 function tagString(read: ExifToolRead, key: string): string {
@@ -1316,5 +1359,66 @@ describe('JPEG inspection against ExifTool', () => {
       },
     ]);
     expectStructuralBits(inspection, read, 'container:SOF0/precision');
+  });
+
+  test('agrees on little-endian MPF preview and auxiliary records', async () => {
+    const fixtureRecord = fixture('jpeg-carriers-comprehensive');
+    const directory = join(
+      REPOSITORY_ROOT,
+      '.temp',
+      `mpf-exiftool-${String(Date.now())}`
+    );
+    mkdirSync(directory, {recursive: true});
+    try {
+      const filePath = join(directory, 'comprehensive.jpg');
+      writeFileSync(filePath, fixtureRecord.bytes);
+      const read = await readWithExifToolNumeric(filePath);
+      expect(read.version).toBe(PINNED_TOOLS.exiftool);
+      const parsed = parseJpeg(fixtureRecord.bytes);
+      if (!parsed.ok) {
+        throw new Error(parsed.error.message);
+      }
+      const mpfMarker = parsed.value.markers.find(
+        (marker) =>
+          marker.marker === 0xe2 &&
+          marker.hasLength &&
+          marker.payload.byteLength >= 4 &&
+          marker.payload[0] === 0x4d &&
+          marker.payload[1] === 0x50 &&
+          marker.payload[2] === 0x46 &&
+          marker.payload[3] === 0
+      );
+      if (!mpfMarker) {
+        throw new Error('MPF APP2 marker was not found.');
+      }
+      const mpEndianStart = mpfMarker.payloadStart + 4;
+      const inspection = inspectFixture('jpeg-carriers-comprehensive');
+      const records = mpfRecords(inspection);
+      expect(records).toHaveLength(3);
+      records.forEach((record, index) => {
+        const prefix = `MPImage${String(index + 1)}:`;
+        expect(record.type, prefix).toBe(
+          tagNumber(read, `${prefix}MPImageType`)
+        );
+        expect(record.format, prefix).toBe(
+          tagNumber(read, `${prefix}MPImageFormat`)
+        );
+        expect(record.flags, prefix).toBe(
+          tagNumber(read, `${prefix}MPImageFlags`)
+        );
+        expect(record.length, prefix).toBe(
+          tagNumber(read, `${prefix}MPImageLength`)
+        );
+        expect(
+          record.start === 0 ? 0 : mpEndianStart + record.start,
+          prefix
+        ).toBe(tagNumber(read, `${prefix}MPImageStart`));
+      });
+      expect(records.slice(1).map((record) => record.type)).toEqual([
+        0x01_00_01, 0x05_00_00,
+      ]);
+    } finally {
+      rmSync(directory, {recursive: true, force: true});
+    }
   });
 });

@@ -227,7 +227,7 @@ function mpfTiff(records: ReadonlyArray<Uint8Array>): Uint8Array {
       valueBytes: concat(records),
     },
   ];
-  const built = buildTiff({entries});
+  const built = buildTiff({entries}, {byteOrder: 'little'});
   if (!built.ok) {
     throw new Error(built.error.message);
   }
@@ -241,11 +241,11 @@ function mpfRecord(
 ): Uint8Array {
   const record = new Uint8Array(16);
   const view = new DataView(record.buffer);
-  view.setUint32(0, typeCode, false);
-  view.setUint32(4, length, false);
-  view.setUint32(8, start, false);
-  view.setUint16(12, 0, false);
-  view.setUint16(14, 0, false);
+  view.setUint32(0, typeCode, true);
+  view.setUint32(4, length, true);
+  view.setUint32(8, start, true);
+  view.setUint16(12, 0, true);
+  view.setUint16(14, 0, true);
   return record;
 }
 

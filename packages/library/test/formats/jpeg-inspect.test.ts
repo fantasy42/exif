@@ -90,9 +90,10 @@ function isXmpExtendedScope(scope: string | undefined): boolean {
 }
 
 function jpegWithSegments(
-  segments: ReadonlyArray<{marker: number; payload: Uint8Array}>
+  segments: ReadonlyArray<{marker: number; payload: Uint8Array}>,
+  baseId = 'jpeg-baseline-plain'
 ): Uint8Array {
-  const base = fixtureBytes('jpeg-baseline-plain');
+  const base = fixtureBytes(baseId);
   const parsed = parseJpeg(base);
   if (!parsed.ok) {
     throw new Error(parsed.error.message);
@@ -302,6 +303,74 @@ describe('JPEG inspection', () => {
         (resource) => resource.kind === 'embedded-image'
       )
     ).toBe(true);
+  });
+
+  test('reads little-endian MPF preview and functional auxiliary records', () => {
+    const comprehensive = inspectFixture('jpeg-carriers-comprehensive');
+    expect(comprehensive.ok).toBe(true);
+    if (!comprehensive.ok) {
+      return;
+    }
+    const mpfEntries = comprehensive.value.entries.filter(
+      (entry) => entry.key === 'container:MPF/MPEntry'
+    );
+    expect(mpfEntries.map((entry) => entry.raw.data)).toMatchObject([
+      {type: 0x03_00_00, length: 0, start: 0},
+      {type: 0x01_00_01, typeLabel: 'Large Thumbnail (VGA equivalent)'},
+      {type: 0x05_00_00, typeLabel: 'Gain Map Image'},
+    ]);
+    expect(
+      comprehensive.value.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'MPF_IMAGE_INVALID'
+      )
+    ).toBe(false);
+    expect(
+      comprehensive.value.subjects.some(
+        (subject) =>
+          subject.id === 'jpeg:app2:mpf:1/mpf-image/2' &&
+          subject.kind === 'embedded-image'
+      )
+    ).toBe(true);
+    const trailing = comprehensive.value.entries.filter(
+      (entry) => entry.key === 'container:trailing'
+    );
+    expect(trailing).toHaveLength(1);
+    expect(trailing[0]?.raw.data).toEqual({length: 17});
+  });
+
+  test('reports both MPF tags when a malformed second IFD repeats a tag', () => {
+    const mpfVersion = Uint8Array.of(0x30, 0x31, 0x30, 0x30);
+    const mpfTiff = buildTiff({
+      entries: [{tag: 0xb0_00, type: 7, valueBytes: mpfVersion}],
+      next: {
+        entries: [{tag: 0xb0_00, type: 7, valueBytes: mpfVersion}],
+      },
+    });
+    if (!mpfTiff.ok) {
+      throw new Error(mpfTiff.error.message);
+    }
+    const bytes = jpegWithSegments(
+      [
+        {
+          marker: 0xe2,
+          payload: concat([new TextEncoder().encode('MPF\0'), mpfTiff.value]),
+        },
+      ],
+      'jpeg-baseline-exif-rich'
+    );
+    const inspected = inspectJpeg(bytes);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const repeated = inspected.value.entries.filter(
+      (entry) => entry.key === 'container:MPF/0xB000'
+    );
+    expect(repeated).toHaveLength(2);
+    expect(new Set(repeated.map((entry) => entry.id)).size).toBe(2);
+    expect(fieldView(inspected.value, 'camera.make')?.occurrences).toHaveLength(
+      1
+    );
   });
 
   test('decodes standard rational GPS time and keeps missing-offset state honest', () => {

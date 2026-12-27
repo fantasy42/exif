@@ -242,7 +242,7 @@
       "source": "test/support/jpeg-inspection-fixtures.ts, deterministic transform of jpeg-baseline-plain.jpg with repository-authored synthetic metadata",
       "license": "MIT (repository-authored test data)",
       "permission": "Repository-authored; no personal or third-party content",
-      "sha256": "dec200fda1f5e0aba4d517d7dd56ee5471e8dd9710e4d460f264d7bd33e77157",
+      "sha256": "93c2422d627842c5e15ea8184d7a13fd71a13e4333decc129d2a32a3f3ebf7c3",
       "format": "jpeg",
       "variant": "jpeg-1-baseline-8bit-huffman-carriers",
       "producer": "library test fixture generator 1",
@@ -251,7 +251,7 @@
         "JFXX JPEG thumbnail with same-subject EXIF copies",
         "standard XMP and two-chunk extended XMP over the 65458-byte chunk boundary",
         "all baseline field value codecs through XMP, including flash struct, GPS coordinate, altitude and resolution",
-        "MPF VGA preview copy and gain-map auxiliary image as its own subject",
+        "little-endian MPF VGA preview copy and gain-map auxiliary image as its own subject",
         "Photoshop APP13 IPTC duplicate byline and DateCreated/TimeCreated, thumbnail preview, EXIF and XMP resources, digest and unknown resource",
         "repeated COM segments including invalid non-ASCII bytes",
         "Adobe APP14, unknown APP3 and unreferenced trailing bytes after MPF-referenced images"
