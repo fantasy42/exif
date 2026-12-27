@@ -1,0 +1,24 @@
+{
+  "name": "@exif/verification",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vp test",
+    "bundle": "vpx ./src/bundle-cli.ts",
+    "consumer": "vpx ./src/consumer-cli.ts",
+    "fixtures": "vpx ./src/fixtures-cli.ts",
+    "fixtures:build": "vpx ./src/fixtures-build.ts",
+    "readers": "vpx ./src/readers-cli.ts",
+    "vectors": "vpx ./src/vectors-cli.ts"
+  },
+  "devDependencies": {
+    "@contentauth/c2pa-node": "0.12.5",
+    "@types/node": "catalog:",
+    "exiftool-vendored": "39.6.0",
+    "playwright": "1.66.1",
+    "sharp": "0.35.6",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

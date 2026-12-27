@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "fixtures": [
     {
       "id": "jpeg-slice-basic",
@@ -34,6 +34,152 @@
         "absent field add chooses the documented EXIF APP1 home",
         "new APP1 after the existing JFIF APP0",
         "clean plan is not claimed by the disposable slice"
+      ]
+    },
+    {
+      "id": "jpeg-baseline-plain",
+      "path": "files/jpeg-baseline-plain.jpg",
+      "source": "tools/verification/src/fixtures-build.ts with tools/verification/python/make_base_images.py; Pillow 13.0.0 deterministic synthetic image",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "763adb010ce8a6db42febba1e51a69f473b6e48d42f897a46211246342c9ce0f",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman",
+      "producer": "Pillow 13.0.0",
+      "synthetic": true,
+      "exercises": [
+        "Pillow baseline 8-bit Huffman JPEG, 64x48, JFIF APP0 only",
+        "no EXIF, XMP, IPTC, ICC or COM segments; add target for absent metadata",
+        "clean keeps frame, tables and scan bytes while treating JFIF resolution as metadata"
+      ]
+    },
+    {
+      "id": "jpeg-baseline-exif-rich",
+      "path": "files/jpeg-baseline-exif-rich.jpg",
+      "source": "tools/verification/src/fixtures-build.ts; Pillow 13.0.0 base image, ExifTool 13.69 writes EXIF, GPS, COM and IFD1 thumbnail; Little CMS sRGB profile from Pillow",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "d9ad69095d44e579e0a4f9cad9e491c48ea3683f40e32829ff10202fa9bb5e46",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman",
+      "producer": "Pillow 13.0.0 + ExifTool 13.69",
+      "synthetic": true,
+      "exercises": [
+        "baseline 8-bit Huffman JPEG, 64x48, JFIF APP0",
+        "EXIF IFD0 make/model/software/orientation/description/artist/copyright/resolution/modify date",
+        "ExifIFD exposure, lens, serial, flash, metering, exposure mode, digital zoom, contrast/saturation/sharpness, scene type, UserComment, ColorSpace",
+        "EXIF dates with SubSecTime and OffsetTime companions; GPS latitude/longitude/altitude/date/time",
+        "IFD1 JPEG thumbnail of 697 bytes",
+        "single-chunk sRGB ICC profile in APP2",
+        "one COM segment with an ASCII comment"
+      ]
+    },
+    {
+      "id": "jpeg-progressive-xmp-iptc-com",
+      "path": "files/jpeg-progressive-xmp-iptc-com.jpg",
+      "source": "tools/verification/src/fixtures-build.ts; sharp 0.35.6 (libvips 8.18.8) progressive base image, ExifTool 13.69 writes XMP, IPTC-IIM and COM, repository inserts a second COM segment",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "5acfb41e626ea243916b649274443dc258745e0bdff4e89784b5245ffc10077c",
+      "format": "jpeg",
+      "variant": "jpeg-1-progressive-8bit-huffman",
+      "producer": "sharp 0.35.6 (libvips 8.18.8) + ExifTool 13.69",
+      "synthetic": true,
+      "exercises": [
+        "sharp/libvips progressive 8-bit Huffman JPEG, 64x48, multiple scans",
+        "XMP APP1 tiff Make/Model, dc Description/Creator/Rights, exif UserComment, xmp CreatorTool and dates",
+        "IPTC-IIM APP13 Caption-Abstract/By-line/CopyrightNotice with an IPTC digest",
+        "two separate COM segments around the progressive tables",
+        "no EXIF APP1"
+      ]
+    },
+    {
+      "id": "jpeg-baseline-conflicting-copies",
+      "path": "files/jpeg-baseline-conflicting-copies.jpg",
+      "source": "tools/verification/src/fixtures-build.ts; Pillow 13.0.0 base image, ExifTool 13.69 writes EXIF, XMP, IPTC and COM with conflicting values and embeds an EXIF-bearing IFD1 thumbnail",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "439027070943617564da261458ce3514aa12abd6ff3e7a49bf44cf924e40e745",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman",
+      "producer": "Pillow 13.0.0 + ExifTool 13.69",
+      "synthetic": true,
+      "exercises": [
+        "conflicting EXIF, XMP, IPTC and COM copies of description, author, copyright and comment",
+        "EXIF Make/Model differ from XMP tiff Make/Model; EXIF and XMP orientation disagree",
+        "IFD1 thumbnail carries its own EXIF Make/Model/UserComment copy",
+        "single-chunk sRGB ICC profile"
+      ]
+    },
+    {
+      "id": "jpeg-c2pa-ai-claim",
+      "path": "files/jpeg-c2pa-ai-claim.jpg",
+      "source": "tools/verification/src/fixtures-build.ts; Pillow 13.0.0 base image, ExifTool 13.69 metadata, @contentauth/c2pa-node 0.12.5 (c2pa-rs 0.92.9) signs with the synthetic test certificate in tools/verification/fixtures/c2pa",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content; signing key is synthetic and test-only",
+      "sha256": "aece1e9e0b193317b4200f3e0096bdc833dcb245e173f1c5e60d2cab17f74717",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-c2pa-app11",
+      "producer": "Pillow 13.0.0 + ExifTool 13.69 + @contentauth/c2pa-node 0.12.5",
+      "synthetic": true,
+      "exercises": [
+        "EXIF Make/Model/UserComment, XMP description/creator, single-chunk sRGB ICC profile",
+        "one embedded C2PA manifest store split across two APP11 segments",
+        "c2pa.actions.v2 with c2pa.created and digitalSourceType trainedAlgorithmicMedia",
+        "Es256 signer CN Verification Test Signer with issuer Library Test and an embedded claim thumbnail",
+        "hard binding covers the asset bytes outside the manifest store"
+      ]
+    },
+    {
+      "id": "jpeg-c2pa-capture-signed",
+      "path": "files/jpeg-c2pa-capture-signed.jpg",
+      "source": "tools/verification/src/fixtures-build.ts; sharp 0.35.6 (libvips 8.18.8) progressive base image, ExifTool 13.69 metadata, @contentauth/c2pa-node 0.12.5 (c2pa-rs 0.92.9) signs with the synthetic test certificate in tools/verification/fixtures/c2pa",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content; signing key is synthetic and test-only",
+      "sha256": "5e731caeb82abdc50913aa3fce152b3b8f6a02a7dd52255db2519b83966cfe8f",
+      "format": "jpeg",
+      "variant": "jpeg-1-progressive-8bit-huffman-c2pa-app11",
+      "producer": "sharp 0.35.6 (libvips 8.18.8) + ExifTool 13.69 + @contentauth/c2pa-node 0.12.5",
+      "synthetic": true,
+      "exercises": [
+        "progressive JPEG with EXIF Make/Model/UserComment and XMP description/creator",
+        "one embedded C2PA manifest store in APP11 with c2pa.created digitalSourceType digitalCapture",
+        "Es256 signer CN Verification Test Signer with issuer Library Test",
+        "multi-scan progressive structure outside the APP11 segments"
+      ]
+    },
+    {
+      "id": "jpeg-malformed-truncated-exif",
+      "path": "files/jpeg-malformed-truncated-exif.jpg",
+      "source": "tools/verification/src/fixtures-build.ts trims jpeg-baseline-exif-rich.jpg inside its EXIF APP1 payload at byte 40",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "bcfd312f1c157df86b8d375b01ec4b5d64d9acc8a529386ee35e20a6e4ca6002",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-truncated",
+      "producer": "repository fixture transform of Pillow 13.0.0 + ExifTool 13.69 output",
+      "synthetic": true,
+      "exercises": [
+        "declared EXIF APP1 length exceeds the remaining 40 bytes",
+        "truncated inside the EXIF payload; no SOS and no EOI",
+        "ExifTool reports a JPEG format error and no dimensions"
+      ]
+    },
+    {
+      "id": "jpeg-trailing-residue",
+      "path": "files/jpeg-trailing-residue.jpg",
+      "source": "tools/verification/src/fixtures-build.ts appends a complete stale Pillow/ExifTool JPEG after the EOI of jpeg-baseline-exif-rich.jpg",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "ac68c4a3988646f7db7b481654e8e529caa8552b2b02dc698776e7290ac7cd2a",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-trailing-residue",
+      "producer": "Pillow 13.0.0 + ExifTool 13.69",
+      "synthetic": true,
+      "exercises": [
+        "jpeg-baseline-exif-rich.jpg ends at byte 4852 and a complete stale JPEG follows after EOI",
+        "stale trailing JPEG carries EXIF Make STALE-GENERATION-TOKEN, Model Old Generation Camera and UserComment stale metadata copy",
+        "trailing residue is not another live image and must be removed by clean"
       ]
     }
   ]

@@ -12,3 +12,5 @@ catalog:
   vite-plus: 1.12.0
 overrides:
   vite@*: 'catalog:'
+allowBuilds:
+  '@contentauth/c2pa-node': true

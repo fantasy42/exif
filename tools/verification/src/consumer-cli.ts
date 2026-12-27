@@ -1,0 +1,236 @@
+import {spawnSync} from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {createRequire} from 'node:module';
+import {tmpdir} from 'node:os';
+import {dirname, join} from 'node:path';
+
+import {LIBRARY_DIRECTORY} from './fixtures.ts';
+
+interface CommandResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+function run(
+  command: string,
+  args: ReadonlyArray<string>,
+  workingDirectory: string
+): CommandResult {
+  const result = spawnSync(command, args, {
+    cwd: workingDirectory,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  if (result.status !== 0) {
+    throw new Error(
+      `${command} ${args.join(' ')} failed (${String(result.status)}):\n${result.stdout}\n${result.stderr}`
+    );
+  }
+  return {status: result.status, stdout: result.stdout, stderr: result.stderr};
+}
+
+function main(): void {
+  run('vp', ['pack'], LIBRARY_DIRECTORY);
+  const tempRoot = mkdtempSync(join(tmpdir(), 'exif-library-consumer-'));
+  try {
+    const packDestination = join(tempRoot, 'pack');
+    mkdirSync(packDestination);
+    run(
+      'pnpm',
+      ['pack', '--pack-destination', packDestination],
+      LIBRARY_DIRECTORY
+    );
+    const tarballs = readdirSync(packDestination).filter((name) =>
+      name.endsWith('.tgz')
+    );
+    if (tarballs.length !== 1) {
+      throw new Error(
+        `Expected one packed tarball, found ${String(tarballs.length)}.`
+      );
+    }
+    const tarball = join(packDestination, tarballs[0]!);
+    const consumerDirectory = join(tempRoot, 'consumer');
+    mkdirSync(consumerDirectory);
+    writeFileSync(
+      join(consumerDirectory, 'package.json'),
+      `${JSON.stringify({name: 'consumer', private: true, type: 'module'}, null, 2)}\n`
+    );
+    run(
+      'npm',
+      [
+        'install',
+        '--no-audit',
+        '--no-fund',
+        '--ignore-scripts',
+        '--prefer-offline',
+        tarball,
+      ],
+      consumerDirectory
+    );
+
+    const installedDist = join(
+      consumerDirectory,
+      'node_modules',
+      'library',
+      'dist'
+    );
+    for (const file of [
+      'index.d.ts',
+      'index.d.cts',
+      'images.d.ts',
+      'images.d.cts',
+      'documents.d.ts',
+      'documents.d.cts',
+    ]) {
+      if (!existsSync(join(installedDist, file))) {
+        throw new Error(`The packed package is missing dist/${file}.`);
+      }
+    }
+
+    writeFileSync(
+      join(consumerDirectory, 'esm.mjs'),
+      [
+        "import assert from 'node:assert/strict';",
+        "import * as root from 'library';",
+        "import * as images from 'library/images';",
+        "import * as documents from 'library/documents';",
+        "const expected = ['applyPlan', 'inspect', 'planClean', 'planEdit'];",
+        'for (const [name, entry] of Object.entries({root, images, documents})) {',
+        '  assert.deepStrictEqual(Object.keys(entry).sort(), expected, name);',
+        '  for (const key of expected) assert.equal(typeof entry[key], "function", name + key);',
+        '  const result = await entry.inspect(new Uint8Array([0, 1, 2, 3]));',
+        '  assert.equal(result.ok, false, name);',
+        '  assert.equal(result.error.code, "UNSUPPORTED_FEATURE", name);',
+        '  assert.equal(result.error.severity, "error", name);',
+        '}',
+      ].join('\n')
+    );
+    writeFileSync(
+      join(consumerDirectory, 'cjs.cjs'),
+      [
+        "const assert = require('node:assert/strict');",
+        "const root = require('library');",
+        "const images = require('library/images');",
+        "const documents = require('library/documents');",
+        "const expected = ['applyPlan', 'inspect', 'planClean', 'planEdit'];",
+        '(async () => {',
+        '  for (const [name, entry] of Object.entries({root, images, documents})) {',
+        '    assert.deepStrictEqual(Object.keys(entry).sort(), expected, name);',
+        '    for (const key of expected) assert.equal(typeof entry[key], "function", name + key);',
+        '    const result = await entry.inspect(new Uint8Array([0, 1, 2, 3]));',
+        '    assert.equal(result.ok, false, name);',
+        '    assert.equal(result.error.code, "UNSUPPORTED_FEATURE", name);',
+        '    assert.equal(result.error.severity, "error", name);',
+        '  }',
+        '})().catch((error) => {',
+        '  console.error(error);',
+        '  process.exit(1);',
+        '});',
+      ].join('\n')
+    );
+    writeFileSync(
+      join(consumerDirectory, 'types.mts'),
+      [
+        "import type {EditPlan, Inspection, Result, WriteResult} from 'library';",
+        "import type {EditPlan as ImagesEditPlan} from 'library/images';",
+        "import type {EditPlan as DocumentsEditPlan} from 'library/documents';",
+        "import {applyPlan, inspect, planClean, planEdit} from 'library';",
+        "import * as images from 'library/images';",
+        "import * as documents from 'library/documents';",
+        'type IsAny<T> = 0 extends 1 & T ? true : false;',
+        'type NotAny<T> = IsAny<T> extends true ? never : T;',
+        'const input: Uint8Array = new Uint8Array([0]);',
+        'const inspection: NotAny<Promise<Result<Inspection>>> = inspect(input);',
+        'const edit: NotAny<Promise<Result<EditPlan>>> = planEdit(input, {changes: []});',
+        'const clean: NotAny<Promise<Result<EditPlan>>> = planClean(input);',
+        'async function apply(plan: EditPlan): Promise<void> {',
+        '  const result: Result<WriteResult> = await applyPlan(input, plan);',
+        '  const rootPlan: EditPlan = plan;',
+        '  const imagePlan: ImagesEditPlan = plan;',
+        '  const documentPlan: DocumentsEditPlan = plan;',
+        '  const sameInspect: typeof images.inspect = inspect;',
+        '  const sameEdit: typeof documents.planEdit = planEdit;',
+        '  void result; void rootPlan; void imagePlan; void documentPlan;',
+        '  void sameInspect; void sameEdit;',
+        '}',
+        'void inspection; void edit; void clean; void apply;',
+        '// @ts-expect-error inspect requires bytes',
+        "void inspect('not bytes');",
+        '// @ts-expect-error planEdit requires the request argument',
+        'void planEdit(input);',
+      ].join('\n')
+    );
+    writeFileSync(
+      join(consumerDirectory, 'types.cts'),
+      [
+        "import library = require('library');",
+        "import type {Inspection, Result} from 'library';",
+        'const input: Uint8Array = new Uint8Array([0]);',
+        'const inspection: Promise<Result<Inspection>> = library.inspect(input);',
+        'const {inspect} = library;',
+        'const again: Promise<Result<Inspection>> = inspect(input);',
+        'void inspection; void again;',
+      ].join('\n')
+    );
+
+    run(process.execPath, ['esm.mjs'], consumerDirectory);
+    run(process.execPath, ['cjs.cjs'], consumerDirectory);
+    const require = createRequire(import.meta.url);
+    const tscPath = join(
+      dirname(require.resolve('typescript/package.json')),
+      'bin',
+      'tsc'
+    );
+    const typeCheck = run(
+      process.execPath,
+      [
+        tscPath,
+        '--noEmit',
+        '--strict',
+        '--module',
+        'nodenext',
+        '--moduleResolution',
+        'nodenext',
+        '--target',
+        'es2022',
+        'types.mts',
+        'types.cts',
+      ],
+      consumerDirectory
+    );
+    const typescriptVersion = run(
+      process.execPath,
+      [tscPath, '--version'],
+      consumerDirectory
+    ).stdout.trim();
+    void typeCheck;
+    process.stdout.write(
+      `${JSON.stringify(
+        {
+          ok: true,
+          package: 'library',
+          entries: ['.', './images', './documents'],
+          esm: true,
+          cjs: true,
+          types: true,
+          node: process.version,
+          typescript: typescriptVersion,
+        },
+        null,
+        2
+      )}\n`
+    );
+  } finally {
+    rmSync(tempRoot, {recursive: true, force: true});
+  }
+}
+
+main();

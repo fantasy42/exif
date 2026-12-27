@@ -1,8 +1,12 @@
+import {readFileSync, readdirSync} from 'node:fs';
+import {join, relative, sep} from 'node:path';
+
 import {sha256Hex} from '../../src/core/sha256.ts';
 
 export interface FixtureRecord {
   id: string;
-  generator: string;
+  generator?: string;
+  path?: string;
   source: string;
   license: string;
   permission: string;
@@ -19,17 +23,58 @@ export interface FixtureLedger {
   fixtures: Array<FixtureRecord>;
 }
 
+function isSafeRelativePath(path: string): boolean {
+  return (
+    path.length > 0 &&
+    !path.startsWith('/') &&
+    !path.includes('\\') &&
+    !path.includes('\0') &&
+    path
+      .split('/')
+      .every(
+        (segment) =>
+          segment.length > 0 &&
+          segment !== '.' &&
+          segment !== '..' &&
+          !segment.includes(':')
+      )
+  );
+}
+
+export function readFixtureFiles(
+  directory: string
+): Readonly<Record<string, Uint8Array>> {
+  const files: Record<string, Uint8Array> = {};
+  const visit = (current: string): void => {
+    for (const entry of readdirSync(current, {withFileTypes: true})) {
+      const fullPath = join(current, entry.name);
+      if (entry.isDirectory()) {
+        visit(fullPath);
+        continue;
+      }
+      if (!entry.isFile()) {
+        continue;
+      }
+      const key = relative(directory, fullPath).split(sep).join('/');
+      files[key] = new Uint8Array(readFileSync(fullPath));
+    }
+  };
+  visit(directory);
+  return files;
+}
+
 /**
- * Verifies every fixture record against a deterministic generator. The
- * harness never treats a fixture as reviewed data without the ledger fields
- * required by the testing and validation contract.
+ * Verifies every fixture record against its deterministic generator or
+ * committed file bytes. The harness never treats a fixture as reviewed data
+ * without the ledger fields required by the testing and validation contract.
  */
 export function verifyFixtureLedger(
   ledger: FixtureLedger,
-  generators: Readonly<Record<string, () => Uint8Array>>
+  generators: Readonly<Record<string, () => Uint8Array>>,
+  files: Readonly<Record<string, Uint8Array>> = {}
 ): Array<string> {
   const errors: Array<string> = [];
-  if (ledger.version !== 1) {
+  if (ledger.version !== 2) {
     errors.push(
       `Unsupported fixture ledger version ${String(ledger.version)}.`
     );
@@ -42,7 +87,6 @@ export function verifyFixtureLedger(
     ids.add(record.id);
     for (const field of [
       'id',
-      'generator',
       'source',
       'license',
       'permission',
@@ -74,14 +118,54 @@ export function verifyFixtureLedger(
     ) {
       errors.push(`Fixture ${record.id} has no non-empty exercise notes.`);
     }
-    const generator = generators[record.generator];
-    if (!generator) {
+    const generatorName =
+      typeof record.generator === 'string' && record.generator.trim() !== ''
+        ? record.generator
+        : undefined;
+    const fixturePath =
+      typeof record.path === 'string' && record.path.trim() !== ''
+        ? record.path
+        : undefined;
+    if (generatorName === undefined && fixturePath === undefined) {
       errors.push(
-        `Fixture ${record.id} names missing generator "${record.generator}".`
+        `Fixture ${record.id} has neither a generator nor a fixture path.`
       );
       continue;
     }
-    const bytes = generator();
+    if (generatorName !== undefined && fixturePath !== undefined) {
+      errors.push(
+        `Fixture ${record.id} has both a generator and a fixture path.`
+      );
+      continue;
+    }
+    let bytes: Uint8Array | undefined;
+    if (generatorName !== undefined) {
+      const generator = generators[generatorName];
+      if (!generator) {
+        errors.push(
+          `Fixture ${record.id} names missing generator "${generatorName}".`
+        );
+        continue;
+      }
+      bytes = generator();
+    } else if (fixturePath !== undefined) {
+      if (!isSafeRelativePath(fixturePath)) {
+        errors.push(
+          `Fixture ${record.id} has an unsafe fixture path "${fixturePath}".`
+        );
+        continue;
+      }
+      bytes = files[fixturePath];
+      if (!bytes) {
+        errors.push(
+          `Fixture ${record.id} names missing fixture file "${fixturePath}".`
+        );
+        continue;
+      }
+    }
+    if (!bytes) {
+      continue;
+    }
     const actual = sha256Hex(bytes);
     if (actual !== record.sha256) {
       errors.push(

@@ -1,0 +1,383 @@
+import type {JsonValue} from './json.ts';
+
+import {Reader} from '@contentauth/c2pa-node';
+import {exiftoolPath} from 'exiftool-vendored';
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {existsSync, readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import sharp from 'sharp';
+
+import {errorMessage, isJsonObject, parseJson} from './json.ts';
+
+export interface ExifToolRead {
+  tool: 'exiftool';
+  version: string;
+  command: string;
+  tags: {[key: string]: JsonValue};
+  warnings: Array<string>;
+}
+
+export interface SharpDecode {
+  tool: 'libjpeg-turbo (sharp)';
+  version: string;
+  libvips: string;
+  codec: string;
+  command: string;
+  width: number;
+  height: number;
+  channels: number;
+  pixelSha256: string;
+}
+
+export interface C2paAction {
+  action?: string;
+  digitalSourceType?: string;
+  softwareAgent?: string;
+}
+
+export interface C2paRead {
+  tool: '@contentauth/c2pa-node';
+  version: string;
+  command: string;
+  manifestCount: number;
+  activeLabel?: string;
+  activeManifest?: {
+    claimVersion?: number;
+    claimGenerator?: string;
+    actions: Array<C2paAction>;
+    signatureInfo?: {
+      alg?: string;
+      commonName?: string;
+      issuer?: string;
+      serialNumber?: string;
+    };
+    hasThumbnail: boolean;
+  };
+  error?: string;
+}
+
+export interface OpenSslCertificateRead {
+  tool: 'openssl';
+  version: string;
+  command: string;
+  subject?: string;
+  issuer?: string;
+  serial?: string;
+  notBefore?: string;
+  notAfter?: string;
+  derSha256: string;
+  derBytes: number;
+}
+
+function hashBytes(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function outputText(value: string | Buffer | null | undefined): string {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  return typeof value === 'string' ? value : value.toString('utf8');
+}
+
+export async function readWithExifTool(
+  filePath: string,
+  displayPath = filePath
+): Promise<ExifToolRead> {
+  const executable = await exiftoolPath();
+  const versionResult = spawnSync(executable, ['-ver'], {encoding: 'utf8'});
+  if (versionResult.status !== 0) {
+    throw new Error(
+      `exiftool -ver failed: ${outputText(versionResult.stderr)}`
+    );
+  }
+  const readResult = spawnSync(
+    executable,
+    ['-json', '-G1', '-a', '-s', filePath],
+    {encoding: 'utf8'}
+  );
+  if (readResult.status !== 0) {
+    throw new Error(`exiftool read failed: ${outputText(readResult.stderr)}`);
+  }
+  const parsed = parseJson(readResult.stdout);
+  if (
+    !Array.isArray(parsed) ||
+    parsed.length === 0 ||
+    !isJsonObject(parsed[0])
+  ) {
+    throw new Error('exiftool returned no JSON object for the fixture.');
+  }
+  const tags = parsed[0];
+  const warnings: Array<string> = [];
+  for (const key of ['ExifTool:Warning', 'ExifTool:Error']) {
+    const value = tags[key];
+    if (Array.isArray(value)) {
+      warnings.push(...value.map(String));
+    } else if (typeof value === 'string') {
+      warnings.push(value);
+    }
+  }
+  return {
+    tool: 'exiftool',
+    version: versionResult.stdout.trim(),
+    command: `exiftool -json -G1 -a -s ${displayPath}`,
+    tags,
+    warnings,
+  };
+}
+
+export async function extractExifToolBinary(
+  filePath: string,
+  tag: string
+): Promise<Uint8Array> {
+  const executable = await exiftoolPath();
+  const result = spawnSync(executable, ['-b', `-${tag}`, filePath], {
+    encoding: 'buffer',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.status !== 0) {
+    throw new Error(`exiftool -b -${tag} failed: ${outputText(result.stderr)}`);
+  }
+  return new Uint8Array(result.stdout);
+}
+
+export async function decodeWithSharp(filePath: string): Promise<SharpDecode> {
+  const {data, info} = await sharp(filePath, {
+    failOn: 'error',
+    limitInputPixels: 100_000_000,
+  })
+    .removeAlpha()
+    .raw()
+    .toBuffer({resolveWithObject: true});
+  const versions = sharpVersions();
+  return {
+    tool: 'libjpeg-turbo (sharp)',
+    version: versions.version,
+    libvips: versions.libvips,
+    codec: versions.codec,
+    command: `sharp(${filePath}).removeAlpha().raw()`,
+    width: info.width,
+    height: info.height,
+    channels: info.channels,
+    pixelSha256: hashBytes(new Uint8Array(data)),
+  };
+}
+
+export function sharpVersions(): {
+  version: string;
+  libvips: string;
+  codec: string;
+} {
+  return {
+    version: sharp.versions.sharp,
+    libvips: sharp.versions.vips,
+    codec: sharp.versions.mozjpeg ?? 'unknown',
+  };
+}
+
+function c2paNodeVersion(): string {
+  const require = createRequire(import.meta.url);
+  const packagePath = require.resolve('@contentauth/c2pa-node/package.json');
+  const packageJson = parseJson(readFileSync(packagePath, 'utf8'));
+  if (!isJsonObject(packageJson) || typeof packageJson.version !== 'string') {
+    throw new Error('Could not read the @contentauth/c2pa-node version.');
+  }
+  return packageJson.version;
+}
+
+function readAction(value: JsonValue): C2paAction | null {
+  if (!isJsonObject(value)) {
+    return null;
+  }
+  return {
+    ...(typeof value.action === 'string' ? {action: value.action} : null),
+    ...(typeof value.digitalSourceType === 'string'
+      ? {digitalSourceType: value.digitalSourceType}
+      : null),
+    ...(typeof value.softwareAgent === 'string'
+      ? {softwareAgent: value.softwareAgent}
+      : null),
+  };
+}
+
+export async function readWithC2pa(filePath: string): Promise<C2paRead> {
+  const version = c2paNodeVersion();
+  const command = `Reader.fromAsset({path: ${filePath}, mimeType: 'image/jpeg'})`;
+  try {
+    const reader = await Reader.fromAsset({
+      path: filePath,
+      mimeType: 'image/jpeg',
+    });
+    if (reader === null) {
+      return {
+        tool: '@contentauth/c2pa-node',
+        version,
+        command,
+        manifestCount: 0,
+      };
+    }
+    const store = reader.json();
+    const manifests = store.manifests ?? {};
+    const activeLabel = reader.activeLabel();
+    const active =
+      activeLabel === undefined ? undefined : manifests[activeLabel];
+    const actions: Array<C2paAction> = [];
+    for (const assertion of active?.assertions ?? []) {
+      if (!isJsonObject(assertion.data)) {
+        continue;
+      }
+      const rawActions = assertion.data.actions;
+      if (!Array.isArray(rawActions)) {
+        continue;
+      }
+      for (const action of rawActions) {
+        const parsed = readAction(action);
+        if (parsed !== null) {
+          actions.push(parsed);
+        }
+      }
+    }
+    const generator = active?.claim_generator_info?.[0];
+    const signatureInfo = active?.signature_info ?? undefined;
+    return {
+      tool: '@contentauth/c2pa-node',
+      version,
+      command,
+      manifestCount: Object.keys(manifests).length,
+      ...(activeLabel === undefined ? null : {activeLabel}),
+      ...(active === undefined
+        ? null
+        : {
+            activeManifest: {
+              ...(typeof active.claim_version === 'number'
+                ? {claimVersion: active.claim_version}
+                : null),
+              ...(typeof generator?.version === 'string'
+                ? {claimGenerator: `c2pa-rs ${generator.version}`}
+                : null),
+              actions,
+              ...(signatureInfo === undefined
+                ? null
+                : {
+                    signatureInfo: {
+                      ...(typeof signatureInfo.alg === 'string'
+                        ? {alg: signatureInfo.alg}
+                        : null),
+                      ...(typeof signatureInfo.common_name === 'string'
+                        ? {commonName: signatureInfo.common_name}
+                        : null),
+                      ...(typeof signatureInfo.issuer === 'string'
+                        ? {issuer: signatureInfo.issuer}
+                        : null),
+                      ...(typeof signatureInfo.cert_serial_number === 'string'
+                        ? {
+                            serialNumber: signatureInfo.cert_serial_number,
+                          }
+                        : null),
+                    },
+                  }),
+              hasThumbnail: active.thumbnail !== undefined,
+            },
+          }),
+    };
+  } catch (error) {
+    return {
+      tool: '@contentauth/c2pa-node',
+      version,
+      command,
+      manifestCount: 0,
+      error: errorMessage(error),
+    };
+  }
+}
+
+export function findOpenSsl(): string {
+  const candidates = [
+    process.env.OPENSSL_PATH,
+    'openssl',
+    process.platform === 'win32'
+      ? String.raw`C:\Program Files\Git\usr\bin\openssl.exe`
+      : undefined,
+    process.platform === 'win32'
+      ? String.raw`C:\Program Files\Git\mingw64\bin\openssl.exe`
+      : undefined,
+  ].filter((candidate): candidate is string => Boolean(candidate));
+  for (const candidate of candidates) {
+    if (candidate !== 'openssl' && !existsSync(candidate)) {
+      continue;
+    }
+    const result = spawnSync(candidate, ['version'], {encoding: 'utf8'});
+    if (result.status === 0) {
+      return candidate;
+    }
+  }
+  throw new Error('OpenSSL was not found; set OPENSSL_PATH.');
+}
+
+export function readCertificateWithOpenSsl(
+  certificatePath: string,
+  inputFormat: 'PEM' | 'DER' = 'PEM'
+): OpenSslCertificateRead {
+  const executable = findOpenSsl();
+  const versionResult = spawnSync(executable, ['version'], {
+    encoding: 'utf8',
+  });
+  if (versionResult.status !== 0) {
+    throw new Error(
+      `openssl version failed: ${outputText(versionResult.stderr)}`
+    );
+  }
+  const version = versionResult.stdout.trim();
+  const inform = inputFormat === 'DER' ? ['-inform', 'DER'] : [];
+  const details = spawnSync(
+    executable,
+    [
+      'x509',
+      ...inform,
+      '-in',
+      certificatePath,
+      '-noout',
+      '-subject',
+      '-issuer',
+      '-serial',
+      '-dates',
+      '-nameopt',
+      'RFC2253',
+    ],
+    {encoding: 'utf8'}
+  );
+  if (details.status !== 0) {
+    throw new Error(`openssl x509 failed: ${outputText(details.stderr)}`);
+  }
+  const fields: {[key: string]: string} = {};
+  for (const line of details.stdout.split(/\r?\n/)) {
+    const separator = line.indexOf('=');
+    if (separator > 0) {
+      fields[line.slice(0, separator)] = line.slice(separator + 1);
+    }
+  }
+  const der = spawnSync(
+    executable,
+    ['x509', ...inform, '-in', certificatePath, '-outform', 'DER'],
+    {encoding: 'buffer', maxBuffer: 16_777_216}
+  );
+  if (der.status !== 0) {
+    throw new Error(
+      `openssl x509 -outform DER failed: ${outputText(der.stderr)}`
+    );
+  }
+  const derBytes = new Uint8Array(der.stdout);
+  return {
+    tool: 'openssl',
+    version,
+    command: `openssl x509 -in ${certificatePath} -noout -subject -issuer -serial -dates`,
+    ...(fields.subject === undefined ? null : {subject: fields.subject}),
+    ...(fields.issuer === undefined ? null : {issuer: fields.issuer}),
+    ...(fields.serial === undefined ? null : {serial: fields.serial}),
+    ...(fields.notBefore === undefined ? null : {notBefore: fields.notBefore}),
+    ...(fields.notAfter === undefined ? null : {notAfter: fields.notAfter}),
+    derSha256: hashBytes(derBytes),
+    derBytes: derBytes.byteLength,
+  };
+}
