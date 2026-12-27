@@ -27,6 +27,22 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r tools/verification/python/requirements.txt
+      - name: Cache OpenSSL 3.2.2
+        id: cache-openssl
+        uses: actions/cache@v4
+        with:
+          path: ~/openssl-3.2.2
+          key: openssl-3.2.2-linux-x64
+      - name: Install OpenSSL 3.2.2
+        if: steps.cache-openssl.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o /tmp/openssl.tar.gz "https://github.com/openssl/openssl/releases/download/openssl-3.2.2/openssl-3.2.2.tar.gz"
+          tar -xzf /tmp/openssl.tar.gz -C /tmp
+          cd /tmp/openssl-3.2.2
+          ./Configure linux-x86_64 --prefix="$HOME/openssl-3.2.2" no-shared no-tests
+          make -j"$(nproc)"
+          make install_sw
+      - run: echo "OPENSSL_PATH=$HOME/openssl-3.2.2/bin/openssl" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - run: pnpm run ready
       - run: pnpm --dir tools/verification run readers

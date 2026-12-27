@@ -40,3 +40,20 @@ test('CI pins every supported Node and browser version', () => {
     PINNED_RUNTIMES.playwrightPrevious
   );
 });
+
+test('CI provides the pinned OpenSSL to the ready and reader checks', () => {
+  const workflow = readFileSync(
+    join(REPOSITORY_ROOT, '.github', 'workflows', 'ci.yml'),
+    'utf8'
+  );
+  const readyJob = workflow.slice(
+    workflow.indexOf('\n  ready:'),
+    workflow.indexOf('\n  vectors-node:')
+  );
+  const version = PINNED_TOOLS.openssl.replace(/^OpenSSL /, '');
+  expect(readyJob).toContain(`openssl-${version}.tar.gz`);
+  expect(readyJob).toContain('OPENSSL_PATH=');
+  expect(readyJob.indexOf('OPENSSL_PATH=')).toBeLessThan(
+    readyJob.indexOf('run: pnpm run ready')
+  );
+});

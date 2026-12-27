@@ -48,9 +48,12 @@ Run from the repository root after `pnpm install`:
 ## Pinned tools
 
 Versions live in `package.json`, `python/requirements.txt`, `src/pins.ts`
-(`PINNED_TOOLS` and `PINNED_RUNTIMES`) and `.github/workflows/ci.yml`. The C2PA
-credentials under `fixtures/c2pa/` are synthetic test-only keys; they are never
-used by the library or published.
+(`PINNED_TOOLS` and `PINNED_RUNTIMES`) and `.github/workflows/ci.yml`. CI builds
+OpenSSL 3.2.2 from the versioned source tarball into `$HOME/openssl-3.2.2` and
+sets `OPENSSL_PATH` before the `ready` and `readers` checks. Locally, provide
+that version through `OPENSSL_PATH`, `PATH`, or Git for Windows on Windows. The
+C2PA credentials under `fixtures/c2pa/` are synthetic test-only keys; they are
+never used by the library or published.
 
 ## Layout
 
