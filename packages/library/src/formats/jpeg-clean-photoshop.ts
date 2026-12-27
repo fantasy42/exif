@@ -280,6 +280,16 @@ export function cleanPhotoshopCarriers(session: CleanSession): Result<void> {
       });
     }
     if (keptResources.length === 0) {
+      if (carrier.resources.length === 0) {
+        session.addRemoved({
+          id: session.syntheticId(carrier.scope, 'photoshop'),
+          kind: 'metadata',
+          label: 'Photoshop APP13 block',
+          subject: subjectId,
+          scope: carrier.scope,
+          reason: 'metadata removed',
+        });
+      }
       const set = session.addMarkerEdit(carrier.markerIndex, {kind: 'remove'});
       if (!set.ok) {
         return set;

@@ -92,6 +92,7 @@ export function cleanXmpCarriers(session: CleanSession): Result<void> {
         scope: carrier.scope,
         reason: 'metadata removed',
       });
+      addOrientationRemoved(session, carrier.scope);
       continue;
     }
     const cleaned = cleanXmpPacketForOrientation(carrier.packetBytes, limits);

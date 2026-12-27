@@ -647,11 +647,11 @@ export function collectJpegEditStructure(
 
   let extendedOrdinal = 0;
   for (const [guid, group] of extendedGroups) {
+    extendedOrdinal += 1;
     const reassembled = reassembleExtendedXmp(group.chunks, limits);
     if (!reassembled.ok) {
       continue;
     }
-    extendedOrdinal += 1;
     const standards = xmpCarriers.filter(
       (carrier) => carrier.kind === 'standard'
     );

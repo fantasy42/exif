@@ -218,6 +218,17 @@ function cleanJpegUnit(
         reason: 'rendering',
       });
     }
+    if (entry.key === 'container:APP14') {
+      addRetained({
+        id: entry.id,
+        kind: 'app14',
+        label: 'Adobe APP14 marker',
+        subject: entry.subject,
+        scope: entry.scope,
+        reason: 'rendering',
+        detail: 'Malformed APP14 payload is kept unchanged.',
+      });
+    }
     if (
       entry.role === 'structure' &&
       entry.key.startsWith('container:marker:')

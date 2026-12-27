@@ -21,6 +21,7 @@ import {bytesEqual} from './jpeg-edit-support.ts';
 export function cleanRemainingMarkers(session: CleanSession): Result<void> {
   const {structure, inspection, subjectId, strip} = session;
   const scopePrefix = session.unit.scopePrefix;
+  let jfifOrdinal = 0;
   let jfxxOrdinal = 0;
   for (
     let markerIndex = 0;
@@ -34,6 +35,7 @@ export function cleanRemainingMarkers(session: CleanSession): Result<void> {
     const payload = marker.payload;
     if (marker.marker === JPEG_MARKER_APP0) {
       if (startsWithBytes(payload, JFIF_HEADER)) {
+        jfifOrdinal += 1;
         if (payload.byteLength < 14) {
           const set = session.addMarkerEdit(markerIndex, {kind: 'remove'});
           if (!set.ok) {
@@ -52,12 +54,12 @@ export function cleanRemainingMarkers(session: CleanSession): Result<void> {
           });
           continue;
         }
-        const scope = `${scopePrefix}jpeg:app0:jfif:1`;
+        const scope = `${scopePrefix}jpeg:app0:jfif:${jfifOrdinal}`;
         const versionEntry = inspection.entries.find(
           (entry) =>
             entry.subject === subjectId &&
             entry.key === 'container:JFIF/version' &&
-            entry.scope.startsWith(`${scopePrefix}jpeg:app0:jfif:`)
+            entry.scope === scope
         );
         session.addRetained({
           id: versionEntry?.id ?? session.syntheticId(scope, 'jfif'),

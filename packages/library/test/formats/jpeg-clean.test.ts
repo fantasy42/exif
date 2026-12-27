@@ -11,10 +11,12 @@ import {
   JPEG_MARKER_APP0,
   JPEG_MARKER_APP1,
   JPEG_MARKER_APP13,
+  JPEG_MARKER_APP14,
   JPEG_MARKER_APP2,
   JPEG_MARKER_COM,
   JPEG_MARKER_SOS,
 } from '../../src/codecs/jpeg-types.ts';
+import {buildXmpPacket} from '../../src/codecs/xmp.ts';
 import {sha256Hex} from '../../src/core/sha256.ts';
 import {applyPlan, inspect, planClean} from '../../src/index.ts';
 import {startsWithBytes} from '../../src/formats/jpeg-carrier-types.ts';
@@ -110,6 +112,22 @@ function extendedXmpChunk(
   view.setUint32(0, totalLength, false);
   view.setUint32(4, offset, false);
   return new Uint8Array([...header, ...lengths, ...data]);
+}
+
+function xmpOrientationPacket(): Uint8Array {
+  const packet = buildXmpPacket([
+    {
+      prefix: 'tiff',
+      namespaceUri: 'http://ns.adobe.com/tiff/1.0/',
+      localName: 'Orientation',
+      kind: 'simple',
+      text: '6',
+    },
+  ]);
+  if (!packet.ok) {
+    throw new Error(packet.error.message);
+  }
+  return packet.value;
 }
 
 function mpfEntryType(entry: {raw: {data: unknown}}): number | undefined {
@@ -1272,5 +1290,337 @@ describe('JPEG clean', () => {
         after.value.entries.some((entry) => entry.key === 'container:COM')
       ).toBe(false);
     }
+  });
+
+  test('reports an empty Photoshop APP13 carrier removed by clean', async () => {
+    const parsed = parseJpeg(PLAIN);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const sos = parsed.value.markers.findIndex(
+      (marker) => marker.marker === JPEG_MARKER_SOS
+    );
+    const inserted = spliceJpeg(PLAIN, [
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_APP13,
+        payload: encoder.encode('Photoshop 3.0\u0000'),
+      },
+    ]);
+    expect(inserted.ok).toBe(true);
+    if (!inserted.ok) {
+      return;
+    }
+    const inspection = await inspect(inserted.value);
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) {
+      return;
+    }
+    expect(
+      inspection.value.entries.some(
+        (entry) => entry.scope === 'jpeg:app13:photoshop:1'
+      )
+    ).toBe(false);
+    const plan = await planClean(inserted.value);
+    expect(plan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!plan.ok) {
+      return;
+    }
+    expect(plan.value.plannedRemoved).toContainEqual(
+      expect.objectContaining({
+        kind: 'metadata',
+        label: 'Photoshop APP13 block',
+        scope: 'jpeg:app13:photoshop:1',
+      })
+    );
+    const output = await applyPlanWithAcks(inserted.value, plan.value);
+    expect(markerPayloads(output, JPEG_MARKER_APP13)).toEqual([]);
+  });
+
+  test('reports each duplicate JFIF APP0 marker under its own scope', async () => {
+    const app0 = markerPayloads(PLAIN, JPEG_MARKER_APP0)[0]!;
+    const second = new Uint8Array(14);
+    second.set(app0.subarray(0, 14));
+    second[7] = 1;
+    const view = new DataView(second.buffer);
+    view.setUint16(8, 72, false);
+    view.setUint16(10, 72, false);
+    const parsed = parseJpeg(PLAIN);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const sos = parsed.value.markers.findIndex(
+      (marker) => marker.marker === JPEG_MARKER_SOS
+    );
+    const inserted = spliceJpeg(PLAIN, [
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_APP0,
+        payload: second,
+      },
+    ]);
+    expect(inserted.ok).toBe(true);
+    if (!inserted.ok) {
+      return;
+    }
+    const inspection = await inspect(inserted.value);
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) {
+      return;
+    }
+    const versionEntries = inspection.value.entries.filter(
+      (entry) => entry.key === 'container:JFIF/version'
+    );
+    expect(versionEntries.map((entry) => entry.scope)).toEqual([
+      'jpeg:app0:jfif:1',
+      'jpeg:app0:jfif:2',
+    ]);
+    const plan = await planClean(inserted.value);
+    expect(plan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!plan.ok) {
+      return;
+    }
+    for (const entry of versionEntries) {
+      expect(plan.value.plannedRetained).toContainEqual(
+        expect.objectContaining({
+          id: entry.id,
+          kind: 'jfif',
+          reason: 'rendering',
+        })
+      );
+    }
+    expect(
+      plan.value.plannedRemoved
+        .filter(
+          (item) => item.label === 'JFIF resolution and thumbnail metadata'
+        )
+        .map((item) => item.scope)
+    ).toEqual(['jpeg:app0:jfif:1', 'jpeg:app0:jfif:2']);
+    const output = await applyPlanWithAcks(inserted.value, plan.value);
+    const jfifs = markerPayloads(output, JPEG_MARKER_APP0).filter((payload) =>
+      startsWithBytes(payload, encoder.encode('JFIF\u0000'))
+    );
+    expect(jfifs).toHaveLength(2);
+    for (const payload of jfifs) {
+      const payloadView = new DataView(
+        payload.buffer,
+        payload.byteOffset,
+        payload.byteLength
+      );
+      expect(payload.byteLength).toBe(14);
+      expect(payload[7]).toBe(0);
+      expect(payloadView.getUint16(8, false)).toBe(1);
+      expect(payloadView.getUint16(10, false)).toBe(1);
+    }
+  });
+
+  test('reports a retained malformed APP14 marker', async () => {
+    const parsed = parseJpeg(PLAIN);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const sos = parsed.value.markers.findIndex(
+      (marker) => marker.marker === JPEG_MARKER_SOS
+    );
+    const payload = encoder.encode('NotAdobe');
+    const inserted = spliceJpeg(PLAIN, [
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_APP14,
+        payload,
+      },
+    ]);
+    expect(inserted.ok).toBe(true);
+    if (!inserted.ok) {
+      return;
+    }
+    const inspection = await inspect(inserted.value);
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) {
+      return;
+    }
+    const entry = inspection.value.entries.find(
+      (candidate) => candidate.key === 'container:APP14'
+    );
+    expect(entry).toBeDefined();
+    const plan = await planClean(inserted.value);
+    expect(plan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!plan.ok) {
+      return;
+    }
+    expect(plan.value.plannedRetained).toContainEqual(
+      expect.objectContaining({
+        id: entry?.id,
+        kind: 'app14',
+        reason: 'rendering',
+      })
+    );
+    const output = await applyPlanWithAcks(inserted.value, plan.value);
+    expect(markerPayloads(output, JPEG_MARKER_APP14)).toEqual([payload]);
+  });
+
+  test('acknowledges stripping extended-XMP-only orientation', async () => {
+    const packet = xmpOrientationPacket();
+    const chunk = extendedXmpChunk(
+      '00112233445566778899AABBCCDDEEFF',
+      packet.byteLength,
+      0,
+      packet
+    );
+    const parsed = parseJpeg(PLAIN);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const sos = parsed.value.markers.findIndex(
+      (marker) => marker.marker === JPEG_MARKER_SOS
+    );
+    const inserted = spliceJpeg(PLAIN, [
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_APP1,
+        payload: chunk,
+      },
+    ]);
+    expect(inserted.ok).toBe(true);
+    if (!inserted.ok) {
+      return;
+    }
+    const inspection = await inspect(inserted.value);
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) {
+      return;
+    }
+    const orientation = inspection.value.subjects[0]?.fields.find(
+      (field) => field.field === 'technical.orientation'
+    )?.occurrences[0];
+    expect(orientation?.scope).toBe('jpeg:app1:xmp-extended:1');
+    const plan = await planClean(inserted.value, {stripInterpretation: true});
+    expect(plan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!plan.ok) {
+      return;
+    }
+    expect(plan.value.effects).toEqual([
+      expect.objectContaining({
+        code: 'INTERPRETATION_CHANGED',
+        requiresAcknowledgement: true,
+      }),
+    ]);
+    expect(plan.value.plannedRemoved).toContainEqual(
+      expect.objectContaining({id: orientation?.id, kind: 'orientation'})
+    );
+    const missing = await applyPlan(inserted.value, plan.value);
+    expect(missing).toMatchObject({
+      ok: false,
+      error: {code: 'ACKNOWLEDGEMENT_REQUIRED'},
+    });
+    const output = await applyPlanWithAcks(inserted.value, plan.value);
+    const after = await inspect(output);
+    expect(after.ok).toBe(true);
+    if (after.ok) {
+      expect(
+        after.value.subjects[0]?.fields.some(
+          (field) => field.field === 'technical.orientation'
+        )
+      ).toBe(false);
+    }
+    expect(scanBytes(output)).toEqual(scanBytes(PLAIN));
+  });
+
+  test('keeps extended-XMP orientation scope after an earlier failed group', async () => {
+    const packet = xmpOrientationPacket();
+    const failedChunk = extendedXmpChunk(
+      '00112233445566778899AABBCCDDEEFF',
+      20,
+      0,
+      encoder.encode('0123456789')
+    );
+    const orientationChunk = extendedXmpChunk(
+      'FFEEDDCCBBAA99887766554433221100',
+      packet.byteLength,
+      0,
+      packet
+    );
+    const parsed = parseJpeg(PLAIN);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const sos = parsed.value.markers.findIndex(
+      (marker) => marker.marker === JPEG_MARKER_SOS
+    );
+    const inserted = spliceJpeg(PLAIN, [
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_APP1,
+        payload: failedChunk,
+      },
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_APP1,
+        payload: orientationChunk,
+      },
+    ]);
+    expect(inserted.ok).toBe(true);
+    if (!inserted.ok) {
+      return;
+    }
+    const inspection = await inspect(inserted.value);
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) {
+      return;
+    }
+    const failedEntry = inspection.value.entries.find(
+      (entry) =>
+        entry.key === 'xmp:extended' &&
+        entry.scope === 'jpeg:app1:xmp-extended:1'
+    );
+    expect(failedEntry).toBeDefined();
+    const orientation = inspection.value.subjects[0]?.fields.find(
+      (field) => field.field === 'technical.orientation'
+    )?.occurrences[0];
+    expect(orientation?.scope).toBe('jpeg:app1:xmp-extended:2');
+    const plan = await planClean(inserted.value);
+    expect(plan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!plan.ok) {
+      return;
+    }
+    expect(plan.value.plannedRemoved).toContainEqual(
+      expect.objectContaining({id: failedEntry?.id, kind: 'xmp'})
+    );
+    expect(plan.value.plannedRetained).toContainEqual(
+      expect.objectContaining({
+        id: orientation?.id,
+        kind: 'orientation',
+        reason: 'interpretation',
+      })
+    );
+    const stripPlan = await planClean(inserted.value, {
+      stripInterpretation: true,
+    });
+    expect(stripPlan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!stripPlan.ok) {
+      return;
+    }
+    expect(stripPlan.value.plannedRemoved).toContainEqual(
+      expect.objectContaining({id: orientation?.id, kind: 'orientation'})
+    );
+    expect(stripPlan.value.effects).toEqual([
+      expect.objectContaining({
+        code: 'INTERPRETATION_CHANGED',
+        requiresAcknowledgement: true,
+      }),
+    ]);
+    const output = await applyPlanWithAcks(inserted.value, stripPlan.value);
+    expect(scanBytes(output)).toEqual(scanBytes(PLAIN));
   });
 });
