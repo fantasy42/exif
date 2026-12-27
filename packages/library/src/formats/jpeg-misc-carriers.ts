@@ -1,7 +1,8 @@
-﻿import type {JpegCarrierContext} from './jpeg-carrier-types.ts';
+import type {JpegCarrierContext} from './jpeg-carrier-types.ts';
 
 import {warning} from '../core/diagnostics.ts';
 import {startsWithBytes} from './jpeg-carrier-types.ts';
+import {decodeComText} from './image-value-codecs.ts';
 
 export const JFIF_HEADER = 'JFIF\u0000';
 export const JFXX_HEADER = 'JFXX\u0000';
@@ -318,6 +319,53 @@ export function processUnknownApp(
     },
     role: 'metadata',
     editable: false,
+    deletable: true,
+  });
+}
+
+export function processCom(
+  context: JpegCarrierContext,
+  payload: Uint8Array,
+  scope: string
+): void {
+  const {draft, subject} = context;
+  const decoded = decodeComText(payload);
+  const entry = draft.addEntry({
+    subject,
+    scope,
+    family: 'container',
+    key: 'container:COM',
+    raw: {
+      type: 'jpeg.comment',
+      ...(decoded.ok
+        ? {data: decoded.value, text: decoded.value}
+        : {data: null}),
+      bytes: payload.slice(),
+    },
+    role: 'metadata',
+    editable: true,
+    deletable: true,
+    value: decoded.ok ? {kind: 'text', text: decoded.value} : null,
+    valueState: decoded.ok ? 'known' : 'invalid',
+    diagnostics: decoded.ok
+      ? []
+      : [
+          warning(decoded.error.code, decoded.error.message, {
+            subject,
+            scope,
+          }),
+        ],
+  });
+  draft.addOccurrence({
+    subject,
+    field: 'comment',
+    valueKind: 'text',
+    location: `${scope}/com`,
+    scope,
+    entries: [entry.id],
+    value: decoded.ok ? {kind: 'text', text: decoded.value} : null,
+    state: decoded.ok ? 'known' : 'invalid',
+    editable: true,
     deletable: true,
   });
 }

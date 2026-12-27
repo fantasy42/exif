@@ -30,12 +30,19 @@ export interface RootExifCarrier {
   tiffBytes: Uint8Array;
   graph?: TiffGraph;
   error?: Diagnostic;
+  target?: {
+    kind: 'photoshop-resource';
+    photoshopScope: string;
+    resourceIndex: number;
+    resourceName: string;
+  };
 }
 
 export function collectRootExifCarriers(
   input: Uint8Array,
   jpeg: JpegFile,
-  limits: Limits
+  limits: Limits,
+  scopePrefix = ''
 ): Result<Array<RootExifCarrier>> {
   const carriers: Array<RootExifCarrier> = [];
   let ordinal = 0;
@@ -60,7 +67,7 @@ export function collectRootExifCarriers(
     if (parsed.ok) {
       carriers.push({
         ordinal,
-        scope: `jpeg:app1:exif:${ordinal}`,
+        scope: `${scopePrefix}jpeg:app1:exif:${ordinal}`,
         markerIndex,
         payloadStart: marker.payloadStart,
         tiffBytes,
@@ -72,7 +79,7 @@ export function collectRootExifCarriers(
       }
       carriers.push({
         ordinal,
-        scope: `jpeg:app1:exif:${ordinal}`,
+        scope: `${scopePrefix}jpeg:app1:exif:${ordinal}`,
         markerIndex,
         payloadStart: marker.payloadStart,
         tiffBytes,
@@ -151,7 +158,7 @@ export function resolvePrimaryExifOccurrence(
       break;
     }
   }
-  if (!ifd || !isPrimaryExifIfd(ifd, carrier.graph)) {
+  if (!ifd) {
     return {ok: false, reason: 'UNSUPPORTED_HOME'};
   }
   const mappingKind = exifMappingIfdKind(ifd);
@@ -272,7 +279,8 @@ function baseIfdScopeName(kind: ExifIfdKind): string {
 
 export function resolveExifAddHome(
   definition: FieldDefinition,
-  carriers: ReadonlyArray<RootExifCarrier>
+  carriers: ReadonlyArray<RootExifCarrier>,
+  scopePrefix = ''
 ): Result<ExifAddHome> {
   if (!definition.image.addable || definition.image.primaryFamily !== 'exif') {
     return errorResult(
@@ -290,7 +298,7 @@ export function resolveExifAddHome(
     );
   }
   if (carriers.length === 0) {
-    const carrierScope = 'jpeg:app1:exif:1';
+    const carrierScope = `${scopePrefix}jpeg:app1:exif:1`;
     return ok({
       carrierScope,
       carrierOrdinal: 1,

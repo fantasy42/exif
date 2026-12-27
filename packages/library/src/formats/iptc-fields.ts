@@ -232,7 +232,7 @@ export function readIptcCarrier(input: ReadIptcCarrierInput): void {
           field: definition.id,
           valueKind: definition.valueKind,
           location: `${carrierScope}/iptc/${mapping.record}:${mapping.dataset}`,
-          ...(matches.length > 1 ? {part: 'datasets'} : null),
+          part: 'datasets',
           scope: carrierScope,
           entries: entryIds,
           value: invalid ? null : {kind: 'text-list', items: decodedItems},

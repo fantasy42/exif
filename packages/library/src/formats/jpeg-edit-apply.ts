@@ -1,88 +1,45 @@
-import type {JpegFile} from '../codecs/jpeg-types.ts';
 import type {
   AppliedChange,
   EditPlan,
   Inspection,
+  ItemRef,
   PlannedOperation,
+  RetainedItem,
+  ResolvedPlanOptions,
   Result,
   TypedValue,
   WriteReport,
 } from '../core/model.ts';
+import type {EditRequest, Diagnostic} from '../core/model.ts';
 import type {ApplyDraft, PlanContext} from '../core/adapter.ts';
 import type {FieldDefinition, FieldId} from '../core/registry.ts';
+import type {IndexedOperation} from './jpeg-edit-compile.ts';
 
 import {canonicalJson} from '../core/canonical.ts';
 import {
   coordinateToExifParts,
   parseExifCoordinate,
 } from '../core/coordinate-values.ts';
-import {makeOccurrenceId} from '../core/ids.ts';
 import {typedValuesEqual} from '../core/planning.ts';
 import {getFieldDefinition} from '../core/registry.ts';
 import {errorResult, ok} from '../core/result.ts';
 import {parseJpeg} from '../codecs/jpeg.ts';
-import {JPEG_MARKER_APP1} from '../codecs/jpeg-types.ts';
-import {hexTag} from './exif-fields.ts';
-import {inspectJpeg} from './jpeg-inspect.ts';
-import {collectRootExifCarriers} from './jpeg-exif-carriers.ts';
-import {compileJpegExifEdits} from './jpeg-exif-compile.ts';
-import {buildJpegExifOutput} from './jpeg-exif-output.ts';
+import {JPEG_MARKER_APP0, JPEG_MARKER_APP1} from '../codecs/jpeg-types.ts';
+import {PHOTOSHOP_APP13_HEADER} from '../codecs/iptc-photoshop.ts';
+import {
+  JPEG_MARKER_APP2,
+  JPEG_MARKER_APP13,
+  JPEG_MARKER_COM,
+} from '../codecs/jpeg-types.ts';
+import {collectJpegEditStructure} from './jpeg-edit-structure.ts';
+import {executeJpegUnitEdits} from './jpeg-edit-compile.ts';
+import {inspectJpegScoped} from './jpeg-inspect.ts';
+import {planJpegEditScoped} from './jpeg-edit-plan.ts';
+import {buildPreviewChildRequest} from './jpeg-edit-plan-support.ts';
+import {MPF_HEADER} from './jpeg-mpf-carriers.ts';
+import {XMP_EXTENDED_HEADER, XMP_STANDARD_HEADER} from './jpeg-xmp-carriers.ts';
+import {JFXX_HEADER} from './jpeg-misc-carriers.ts';
 import {startsWithBytes} from './jpeg-carrier-types.ts';
-
-const EXIF_HEADER = 'Exif\u0000\u0000';
-
-function isRootExifMarker(marker: {
-  marker: number;
-  hasLength: boolean;
-  payload: Uint8Array;
-}): boolean {
-  return (
-    marker.marker === JPEG_MARKER_APP1 &&
-    marker.hasLength &&
-    startsWithBytes(marker.payload, EXIF_HEADER)
-  );
-}
-
-function stripRootExifSegments(bytes: Uint8Array, jpeg: JpegFile): Uint8Array {
-  const parts: Array<Uint8Array> = [];
-  let cursor = 0;
-  for (const marker of jpeg.markers) {
-    if (!isRootExifMarker(marker)) {
-      continue;
-    }
-    parts.push(bytes.subarray(cursor, marker.start));
-    cursor = marker.end;
-  }
-  parts.push(bytes.subarray(cursor));
-  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
-  const output = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    output.set(part, offset);
-    offset += part.byteLength;
-  }
-  return output;
-}
-
-function allocateAddOccurrenceId(
-  operation: PlannedOperation
-): string | undefined {
-  if (operation.field === undefined || operation.scope === undefined) {
-    return undefined;
-  }
-  const definition = getFieldDefinition(operation.field);
-  const mapping = definition?.exif?.find(
-    (candidate) => candidate.role === 'value'
-  );
-  if (!definition || !mapping) {
-    return undefined;
-  }
-  return makeOccurrenceId(
-    operation.subject,
-    operation.field,
-    `${operation.scope}/${hexTag(mapping.tag)}`
-  );
-}
 
 function appliedOutcome(
   outcome: PlannedOperation['outcome']
@@ -103,128 +60,6 @@ function appliedOutcome(
     case 'blocked':
       return null;
   }
-}
-
-export function applyJpegEdit(
-  input: Uint8Array,
-  plan: EditPlan,
-  context: PlanContext
-): Result<ApplyDraft> {
-  const limits = context.limits;
-  const parsed = parseJpeg(input, limits);
-  if (!parsed.ok) {
-    return errorResult(parsed.error.code, parsed.error.message);
-  }
-  const inspected = inspectJpeg(input, {
-    limits,
-    diagnosticsLevel: context.diagnosticsLevel,
-  });
-  if (!inspected.ok) {
-    return errorResult(inspected.error.code, inspected.error.message);
-  }
-  const carriers = collectRootExifCarriers(input, parsed.value, limits);
-  if (!carriers.ok) {
-    return errorResult(carriers.error.code, carriers.error.message);
-  }
-  const compiled = compileJpegExifEdits({
-    jpeg: parsed.value,
-    carriers: carriers.value,
-    inspection: inspected.value,
-    operations: plan.operations,
-    limits,
-  });
-  if (!compiled.ok) {
-    return errorResult(compiled.error.code, compiled.error.message);
-  }
-  if (compiled.value.operationErrors.size > 0) {
-    const first = [...compiled.value.operationErrors.values()][0]!;
-    return errorResult(
-      first.code,
-      `The plan no longer compiles against the input: ${first.message}`
-    );
-  }
-  const built = buildJpegExifOutput({
-    input,
-    jpeg: parsed.value,
-    carriers: carriers.value,
-    compiled: compiled.value,
-    limits,
-  });
-  if (!built.ok) {
-    return errorResult(built.error.code, built.error.message);
-  }
-  const report: WriteReport = {
-    applied: plan.operations.flatMap((operation) => {
-      const outcome = appliedOutcome(operation.outcome);
-      if (outcome === null) {
-        return [];
-      }
-      const occurrence =
-        operation.op === 'set' && operation.outcome === 'add'
-          ? allocateAddOccurrenceId(operation)
-          : operation.occurrence;
-      return [
-        {
-          change: operation.change,
-          op: operation.op,
-          outcome,
-          subject: operation.subject,
-          ...(operation.field === undefined ? null : {field: operation.field}),
-          ...(occurrence === undefined ? null : {occurrence}),
-          ...(operation.value === undefined ? null : {value: operation.value}),
-        },
-      ];
-    }),
-    remaining: plan.operations
-      .filter(
-        (operation) =>
-          operation.outcome === 'remaining' || operation.outcome === 'excluded'
-      )
-      .flatMap((operation) =>
-        operation.field && operation.occurrence
-          ? [
-              {
-                id: operation.occurrence,
-                subject: operation.subject,
-                field: operation.field,
-                scope: operation.scope ?? '',
-                ...(operation.reason === undefined
-                  ? null
-                  : {reason: operation.reason}),
-              },
-            ]
-          : []
-      ),
-    removed: plan.plannedRemoved.map((item) => ({...item})),
-    retained: plan.plannedRetained.map((item) => ({...item})),
-    invalidated: [],
-    diagnostics: [...plan.diagnostics],
-  };
-  return ok({output: built.value, report});
-}
-
-function rootFieldsById(inspection: Inspection): Map<
-  FieldId,
-  {
-    field: FieldId;
-    occurrences: Inspection['subjects'][number]['fields'][number]['occurrences'];
-  }
-> {
-  const root = inspection.subjects.find((subject) => subject.id === 'root');
-  const map = new Map<
-    FieldId,
-    {
-      field: FieldId;
-      occurrences: Inspection['subjects'][number]['fields'][number]['occurrences'];
-    }
-  >();
-  for (const field of root?.fields ?? []) {
-    map.set(field.field, {
-      field: field.field,
-      occurrences: field.occurrences,
-    });
-  }
-  return map;
 }
 
 function writtenValueMatches(
@@ -287,22 +122,324 @@ function fieldSignature(view: {
     .join('|');
 }
 
+function rootFields(inspection: Inspection) {
+  return inspection.subjects[0]?.fields ?? [];
+}
+
 function findOccurrenceById(
-  fields: Map<
-    FieldId,
-    {
-      occurrences: Inspection['subjects'][number]['fields'][number]['occurrences'];
-    }
-  >,
+  inspection: Inspection,
   id: string
-) {
-  for (const view of fields.values()) {
+):
+  | Inspection['subjects'][number]['fields'][number]['occurrences'][number]
+  | undefined {
+  for (const view of rootFields(inspection)) {
     const found = view.occurrences.find((occurrence) => occurrence.id === id);
     if (found) {
       return found;
     }
   }
   return undefined;
+}
+
+function findAddedOccurrence(
+  inspection: Inspection,
+  operation: PlannedOperation
+):
+  | Inspection['subjects'][number]['fields'][number]['occurrences'][number]
+  | undefined {
+  if (operation.field === undefined || operation.value === undefined) {
+    return undefined;
+  }
+  const definition = getFieldDefinition(operation.field);
+  if (!definition) {
+    return undefined;
+  }
+  const view = rootFields(inspection).find(
+    (candidate) => candidate.field === operation.field
+  );
+  if (!view) {
+    return undefined;
+  }
+  const matching = view.occurrences.filter((occurrence) =>
+    writtenValueMatches(definition, occurrence.value, operation.value)
+  );
+  return (
+    matching.find(
+      (occurrence) =>
+        operation.scope === undefined || occurrence.scope === operation.scope
+    ) ?? matching[0]
+  );
+}
+
+export function applyJpegEdit(
+  input: Uint8Array,
+  plan: EditPlan,
+  context: PlanContext
+): Result<ApplyDraft> {
+  return applyJpegEditScoped(input, plan, context, '');
+}
+
+export interface JpegApplyPlan {
+  request: EditRequest | null;
+  options: ResolvedPlanOptions;
+  operations: ReadonlyArray<PlannedOperation>;
+  plannedRemoved: ReadonlyArray<ItemRef>;
+  plannedRetained: ReadonlyArray<RetainedItem>;
+  diagnostics: ReadonlyArray<Diagnostic>;
+}
+
+export function applyJpegEditScoped(
+  input: Uint8Array,
+  plan: JpegApplyPlan,
+  context: PlanContext,
+  scopePrefix: string
+): Result<ApplyDraft> {
+  const limits = context.limits;
+  const structure = collectJpegEditStructure(input, scopePrefix, limits);
+  if (!structure.ok) {
+    return errorResult(structure.error.code, structure.error.message);
+  }
+  const inspected = inspectJpegScoped(input, scopePrefix, {
+    limits,
+    diagnosticsLevel: context.diagnosticsLevel,
+  });
+  if (!inspected.ok) {
+    return errorResult(inspected.error.code, inspected.error.message);
+  }
+  const inspection = inspected.value;
+  const occurrences = new Map<
+    string,
+    Inspection['subjects'][number]['fields'][number]['occurrences'][number]
+  >();
+  for (const field of rootFields(inspection)) {
+    for (const occurrence of field.occurrences) {
+      occurrences.set(occurrence.id, occurrence);
+    }
+  }
+  const previewReplacements = new Map<string, Uint8Array>();
+  for (const slot of structure.value.previewSlots) {
+    const slotOperations = plan.operations.filter((operation) => {
+      if (operation.outcome !== 'replace' && operation.outcome !== 'remove') {
+        return false;
+      }
+      const occurrence =
+        operation.occurrence === undefined
+          ? undefined
+          : occurrences.get(operation.occurrence);
+      return (
+        occurrence !== undefined && occurrence.scope.startsWith(`${slot.id}/`)
+      );
+    });
+    if (slotOperations.length === 0 || plan.request === null) {
+      continue;
+    }
+    const childRequest = buildPreviewChildRequest(
+      plan.request,
+      slotOperations,
+      slot.id,
+      occurrences
+    );
+    if (childRequest.changes.length === 0) {
+      continue;
+    }
+    const childPlan = planJpegEditScoped(
+      slot.bytes,
+      childRequest,
+      plan.options,
+      context,
+      `${slot.id}/`
+    );
+    if (!childPlan.ok) {
+      return errorResult(childPlan.error.code, childPlan.error.message);
+    }
+    if (childPlan.value.blockers.length > 0) {
+      const blocker = childPlan.value.blockers[0];
+      return errorResult(
+        blocker?.code ?? 'OPERATION_UNSUPPORTED',
+        blocker?.message ?? 'The preview edit is blocked.'
+      );
+    }
+    const childApplied = applyJpegEditScoped(
+      slot.bytes,
+      {
+        request: childRequest,
+        options: plan.options,
+        operations: childPlan.value.operations,
+        plannedRemoved: childPlan.value.plannedRemoved,
+        plannedRetained: childPlan.value.plannedRetained,
+        diagnostics: childPlan.value.diagnostics,
+      },
+      context,
+      `${slot.id}/`
+    );
+    if (!childApplied.ok) {
+      return childApplied;
+    }
+    previewReplacements.set(slot.id, childApplied.value.output);
+  }
+  const directWrites: Array<IndexedOperation> = [];
+  plan.operations.forEach((operation, index) => {
+    if (
+      operation.outcome !== 'add' &&
+      operation.outcome !== 'replace' &&
+      operation.outcome !== 'remove'
+    ) {
+      return;
+    }
+    if (operation.occurrence !== undefined) {
+      const occurrence = occurrences.get(operation.occurrence);
+      if (
+        occurrence &&
+        structure.value.previewSlots.some((slot) =>
+          occurrence.scope.startsWith(`${slot.id}/`)
+        )
+      ) {
+        return;
+      }
+    }
+    directWrites.push({index, operation});
+  });
+  const executed = executeJpegUnitEdits({
+    structure: structure.value,
+    inspection,
+    operations: directWrites,
+    previewReplacements,
+    limits,
+  });
+  if (!executed.ok) {
+    return executed;
+  }
+  if (executed.value.operationErrors.size > 0) {
+    const [index, diagnostic] = [...executed.value.operationErrors][0]!;
+    return errorResult(
+      diagnostic.code,
+      `Operation ${String(index)} no longer compiles: ${diagnostic.message}`
+    );
+  }
+  const output = executed.value.output;
+  const afterInspection = inspectJpegScoped(output, scopePrefix, {
+    limits,
+    diagnosticsLevel: context.diagnosticsLevel,
+  });
+  if (!afterInspection.ok) {
+    return errorResult(
+      'OUTPUT_INVALID',
+      `Output does not re-inspect: ${afterInspection.error.message}`
+    );
+  }
+  const report: WriteReport = {
+    applied: plan.operations.flatMap((operation) => {
+      const outcome = appliedOutcome(operation.outcome);
+      if (outcome === null) {
+        return [];
+      }
+      const occurrence =
+        operation.op === 'set' && operation.outcome === 'add'
+          ? findAddedOccurrence(afterInspection.value, operation)?.id
+          : operation.occurrence;
+      return [
+        {
+          change: operation.change,
+          op: operation.op,
+          outcome,
+          subject: operation.subject,
+          ...(operation.field === undefined ? null : {field: operation.field}),
+          ...(occurrence === undefined ? null : {occurrence}),
+          ...(operation.value === undefined ? null : {value: operation.value}),
+        },
+      ];
+    }),
+    remaining: plan.operations
+      .filter(
+        (operation) =>
+          operation.outcome === 'remaining' || operation.outcome === 'excluded'
+      )
+      .flatMap((operation) =>
+        operation.field && operation.occurrence
+          ? [
+              {
+                id: operation.occurrence,
+                subject: operation.subject,
+                field: operation.field,
+                scope: operation.scope ?? '',
+                ...(operation.reason === undefined
+                  ? null
+                  : {reason: operation.reason}),
+              },
+            ]
+          : []
+      ),
+    removed: plan.plannedRemoved.map((item) => ({...item})),
+    retained: plan.plannedRetained.map((item) => ({...item})),
+    invalidated: [],
+    diagnostics: [...plan.diagnostics],
+  };
+  return ok({output, report});
+}
+
+interface ProtectedMarker {
+  marker: number;
+  payload: Uint8Array;
+}
+
+function isEditableLengthMarker(marker: {
+  marker: number;
+  hasLength: boolean;
+  payload: Uint8Array;
+}): boolean {
+  if (!marker.hasLength) {
+    return false;
+  }
+  if (marker.marker === JPEG_MARKER_APP0) {
+    return startsWithBytes(marker.payload, JFXX_HEADER);
+  }
+  if (marker.marker === JPEG_MARKER_APP1) {
+    return (
+      startsWithBytes(marker.payload, 'Exif\u0000\u0000') ||
+      startsWithBytes(marker.payload, XMP_STANDARD_HEADER) ||
+      startsWithBytes(marker.payload, XMP_EXTENDED_HEADER)
+    );
+  }
+  if (marker.marker === JPEG_MARKER_APP2) {
+    return startsWithBytes(marker.payload, MPF_HEADER);
+  }
+  if (marker.marker === JPEG_MARKER_APP13) {
+    return startsWithBytes(marker.payload, PHOTOSHOP_APP13_HEADER);
+  }
+  return marker.marker === JPEG_MARKER_COM;
+}
+
+function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.byteLength !== right.byteLength) {
+    return false;
+  }
+  for (let index = 0; index < left.byteLength; index += 1) {
+    if (left[index] !== right[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function protectedMarkers(
+  markers: ReadonlyArray<{
+    marker: number;
+    hasLength: boolean;
+    payload: Uint8Array;
+  }>
+): Array<ProtectedMarker> {
+  return markers.flatMap((marker) =>
+    isEditableLengthMarker(marker)
+      ? []
+      : [
+          {
+            marker: marker.marker,
+            payload: marker.hasLength
+              ? marker.payload.slice()
+              : new Uint8Array(0),
+          },
+        ]
+  );
 }
 
 export function verifyJpegEdit(
@@ -312,7 +449,10 @@ export function verifyJpegEdit(
   context: PlanContext
 ): Result<void> {
   const beforeParsed = parseJpeg(input, context.limits);
-  const afterParsed = parseJpeg(output, context.limits);
+  const afterParsed = parseJpeg(output, {
+    ...context.limits,
+    maxInputBytes: Math.max(context.limits.maxInputBytes, output.byteLength),
+  });
   if (!afterParsed.ok) {
     return errorResult(
       'OUTPUT_INVALID',
@@ -325,27 +465,122 @@ export function verifyJpegEdit(
       `Input does not parse as JPEG: ${beforeParsed.error.message}`
     );
   }
-  const beforeRest = stripRootExifSegments(input, beforeParsed.value);
-  const afterRest = stripRootExifSegments(output, afterParsed.value);
-  if (
-    beforeRest.length !== afterRest.length ||
-    !beforeRest.every((byte, index) => byte === afterRest[index])
-  ) {
+  const beforeProtected = protectedMarkers(beforeParsed.value.markers);
+  const afterProtected = protectedMarkers(afterParsed.value.markers);
+  if (beforeProtected.length !== afterProtected.length) {
     return errorResult(
       'OUTPUT_INVALID',
-      'Bytes outside root EXIF APP1 segments changed.'
+      'Protected JPEG markers changed in count.'
     );
   }
-  const beforeInspection = inspectJpeg(input, {limits: context.limits});
-  const afterInspection = inspectJpeg(output, {limits: context.limits});
+  for (let index = 0; index < beforeProtected.length; index += 1) {
+    const beforeMarker = beforeProtected[index]!;
+    const afterMarker = afterProtected[index]!;
+    if (
+      beforeMarker.marker !== afterMarker.marker ||
+      !bytesEqual(beforeMarker.payload, afterMarker.payload)
+    ) {
+      return errorResult(
+        'OUTPUT_INVALID',
+        `Protected JPEG marker 0x${beforeMarker.marker.toString(16)} changed.`
+      );
+    }
+  }
+  if (beforeParsed.value.scans.length !== afterParsed.value.scans.length) {
+    return errorResult('OUTPUT_INVALID', 'JPEG scan count changed.');
+  }
+  for (let index = 0; index < beforeParsed.value.scans.length; index += 1) {
+    const beforeScan = beforeParsed.value.scans[index]!;
+    const afterScan = afterParsed.value.scans[index]!;
+    if (
+      beforeScan.restartMarkerCount !== afterScan.restartMarkerCount ||
+      !bytesEqual(
+        input.subarray(beforeScan.start, beforeScan.end),
+        output.subarray(afterScan.start, afterScan.end)
+      )
+    ) {
+      return errorResult('OUTPUT_INVALID', 'JPEG scan bytes changed.');
+    }
+  }
+  const beforeStructure = collectJpegEditStructure(input, '', context.limits);
+  const afterStructure = collectJpegEditStructure(output, '', {
+    ...context.limits,
+    maxInputBytes: Math.max(context.limits.maxInputBytes, output.byteLength),
+  });
+  if (!beforeStructure.ok || !afterStructure.ok) {
+    return errorResult('OUTPUT_INVALID', 'MPF structure cannot be compared.');
+  }
+  if (
+    beforeStructure.value.mpfCarriers.length !==
+    afterStructure.value.mpfCarriers.length
+  ) {
+    return errorResult('OUTPUT_INVALID', 'MPF carrier count changed.');
+  }
+  for (
+    let carrierIndex = 0;
+    carrierIndex < beforeStructure.value.mpfCarriers.length;
+    carrierIndex += 1
+  ) {
+    const beforeCarrier = beforeStructure.value.mpfCarriers[carrierIndex]!;
+    const afterCarrier = afterStructure.value.mpfCarriers[carrierIndex]!;
+    if (beforeCarrier.records.length !== afterCarrier.records.length) {
+      return errorResult('OUTPUT_INVALID', 'MPF record count changed.');
+    }
+    for (
+      let recordIndex = 0;
+      recordIndex < beforeCarrier.records.length;
+      recordIndex += 1
+    ) {
+      const beforeRecord = beforeCarrier.records[recordIndex]!;
+      const afterRecord = afterCarrier.records[recordIndex]!;
+      const isPreview = (beforeRecord.typeCode & 0x0f_00_00) === 0x01_00_00;
+      if (isPreview || beforeRecord.absoluteStart < 0) {
+        continue;
+      }
+      if (
+        afterRecord.absoluteStart < 0 ||
+        beforeRecord.length !== afterRecord.length ||
+        !bytesEqual(
+          input.subarray(beforeRecord.absoluteStart, beforeRecord.absoluteEnd),
+          output.subarray(afterRecord.absoluteStart, afterRecord.absoluteEnd)
+        )
+      ) {
+        return errorResult(
+          'OUTPUT_INVALID',
+          'A functional MPF auxiliary image changed.'
+        );
+      }
+    }
+  }
+  const beforeInspection = inspectJpegScoped(input, '', {
+    limits: context.limits,
+  });
+  const afterInspection = inspectJpegScoped(output, '', {
+    limits: {
+      ...context.limits,
+      maxInputBytes: Math.max(context.limits.maxInputBytes, output.byteLength),
+    },
+  });
   if (!beforeInspection.ok || !afterInspection.ok) {
     return errorResult(
       'OUTPUT_INVALID',
       'Input or output cannot be re-inspected.'
     );
   }
-  const beforeFields = rootFieldsById(beforeInspection.value);
-  const afterFields = rootFieldsById(afterInspection.value);
+  const beforeFields = new Map<
+    FieldId,
+    Inspection['subjects'][number]['fields'][number]
+  >();
+  for (const field of rootFields(beforeInspection.value)) {
+    beforeFields.set(field.field, field);
+  }
+  const afterFields = new Map<
+    FieldId,
+    Inspection['subjects'][number]['fields'][number]
+  >();
+  for (const field of rootFields(afterInspection.value)) {
+    afterFields.set(field.field, field);
+  }
   const changedFields = new Set<FieldId>();
   for (const operation of plan.operations) {
     if (operation.field === undefined) {
@@ -360,14 +595,7 @@ export function verifyJpegEdit(
       );
     }
     if (operation.outcome === 'add') {
-      const id = allocateAddOccurrenceId(operation);
-      if (id === undefined) {
-        return errorResult(
-          'OUTPUT_INVALID',
-          'An added occurrence has no canonical id.'
-        );
-      }
-      const actual = findOccurrenceById(afterFields, id);
+      const actual = findAddedOccurrence(afterInspection.value, operation);
       if (
         !actual ||
         !writtenValueMatches(definition, actual.value, operation.value)
@@ -384,7 +612,7 @@ export function verifyJpegEdit(
       continue;
     }
     if (operation.outcome === 'replace' || operation.outcome === 'unchanged') {
-      const actual = findOccurrenceById(afterFields, occurrenceId);
+      const actual = findOccurrenceById(afterInspection.value, occurrenceId);
       if (
         !actual ||
         !writtenValueMatches(definition, actual.value, operation.value)
@@ -397,32 +625,46 @@ export function verifyJpegEdit(
       continue;
     }
     if (operation.outcome === 'remove') {
-      if (findOccurrenceById(afterFields, occurrenceId)) {
-        return errorResult(
-          'OUTPUT_INVALID',
-          `Removed ${operation.field} occurrence ${occurrenceId} is still present.`
+      const afterOccurrence = findOccurrenceById(
+        afterInspection.value,
+        occurrenceId
+      );
+      if (afterOccurrence) {
+        const beforeOccurrence = findOccurrenceById(
+          beforeInspection.value,
+          occurrenceId
         );
+        if (
+          !beforeOccurrence ||
+          (typedValuesEqual(beforeOccurrence.value, afterOccurrence.value) &&
+            beforeOccurrence.state === afterOccurrence.state)
+        ) {
+          return errorResult(
+            'OUTPUT_INVALID',
+            `Removed ${operation.field} occurrence ${occurrenceId} is still present.`
+          );
+        }
       }
       continue;
     }
     if (operation.outcome === 'excluded' || operation.outcome === 'remaining') {
-      const before = findOccurrenceById(beforeFields, occurrenceId);
-      const after = findOccurrenceById(afterFields, occurrenceId);
-      if (after) {
-        if (before && typedValuesEqual(before.value, after.value)) {
-          continue;
-        }
-        return errorResult(
-          'OUTPUT_INVALID',
-          `Left-behind ${operation.field} occurrence ${occurrenceId} changed.`
-        );
-      }
+      const before = findOccurrenceById(beforeInspection.value, occurrenceId);
+      const after = findOccurrenceById(afterInspection.value, occurrenceId);
       if (!before) {
         continue;
       }
+      if (
+        after &&
+        typedValuesEqual(before.value, after.value) &&
+        before.state === after.state
+      ) {
+        continue;
+      }
       const view = afterFields.get(operation.field);
-      const matched = view?.occurrences.some((occurrence) =>
-        typedValuesEqual(before.value, occurrence.value)
+      const matched = view?.occurrences.some(
+        (occurrence) =>
+          typedValuesEqual(before.value, occurrence.value) &&
+          before.state === occurrence.state
       );
       if (!matched) {
         return errorResult(

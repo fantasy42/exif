@@ -62,6 +62,8 @@ export interface CompiledExifEdits {
 export function compileJpegExifEdits(input: {
   jpeg: JpegFile;
   carriers: ReadonlyArray<RootExifCarrier>;
+  addCarriers?: ReadonlyArray<RootExifCarrier>;
+  scopePrefix?: string;
   inspection: {
     subjects: ReadonlyArray<{
       id: string;
@@ -75,6 +77,7 @@ export function compileJpegExifEdits(input: {
   limits: Limits;
 }): Result<CompiledExifEdits> {
   const {carriers, inspection, operations} = input;
+  const addCarriers = input.addCarriers ?? carriers;
   const operationErrors = new Map<number, Diagnostic>();
   const intents: Array<WriteIntent> = [];
   for (let opIndex = 0; opIndex < operations.length; opIndex += 1) {
@@ -106,7 +109,11 @@ export function compileJpegExifEdits(input: {
         });
         continue;
       }
-      const home = resolveExifAddHome(definition, carriers);
+      const home = resolveExifAddHome(
+        definition,
+        addCarriers,
+        input.scopePrefix
+      );
       if (!home.ok) {
         operationErrors.set(opIndex, home.error);
         continue;

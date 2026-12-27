@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   Diagnostic,
   EditRequest,
   Effect,
@@ -7,111 +7,42 @@ import type {
   PlannedOperation,
   ResolvedPlanOptions,
   Result,
-  TypedValue,
 } from '../core/model.ts';
 import type {PlanContext, PlanDraft} from '../core/adapter.ts';
-import type {JpegFile} from '../codecs/jpeg-types.ts';
+import type {IndexedOperation} from './jpeg-edit-compile.ts';
 
-import {
-  coordinateToExifParts,
-  parseExifCoordinate,
-} from '../core/coordinate-values.ts';
 import {error} from '../core/diagnostics.ts';
-import {
-  normalizeValueInput,
-  selectOccurrences,
-  typedValuesEqual,
-} from '../core/planning.ts';
+import {normalizeValueInput, selectOccurrences} from '../core/planning.ts';
 import {getFieldDefinition} from '../core/registry.ts';
 import {errorResult, ok} from '../core/result.ts';
-import {parseJpeg} from '../codecs/jpeg.ts';
-import {JPEG_MARKER_APP2} from '../codecs/jpeg-types.ts';
-import {inspectJpeg} from './jpeg-inspect.ts';
+import {collectJpegEditStructure} from './jpeg-edit-structure.ts';
+import {executeJpegUnitEdits} from './jpeg-edit-compile.ts';
+import {inspectJpegScoped} from './jpeg-inspect.ts';
+import {applyJpegEditScoped} from './jpeg-edit-apply.ts';
 import {
-  collectRootExifCarriers,
-  resolveExifAddHome,
-  resolvePrimaryExifOccurrence,
-} from './jpeg-exif-carriers.ts';
-import {compileJpegExifEdits} from './jpeg-exif-compile.ts';
-import {buildJpegExifOutput} from './jpeg-exif-output.ts';
-import {startsWithBytes} from './jpeg-carrier-types.ts';
-
-function valuesEquivalent(
-  definition: {valueKind: string},
-  current: TypedValue | null,
-  requested: TypedValue
-): boolean {
-  if (typedValuesEqual(current, requested)) {
-    return true;
-  }
-  if (
-    current?.kind === 'measure' &&
-    requested.kind === 'measure' &&
-    current.unit === requested.unit &&
-    (current.derived === true || requested.derived === true)
-  ) {
-    const scale = Math.max(
-      1,
-      Math.abs(current.value),
-      Math.abs(requested.value)
-    );
-    if (Math.abs(current.value - requested.value) <= scale * 1e-11) {
-      return true;
-    }
-  }
-  if (
-    definition.valueKind === 'coordinate' &&
-    current?.kind === 'coordinate' &&
-    requested.kind === 'coordinate' &&
-    current.axis === requested.axis
-  ) {
-    const parts = coordinateToExifParts(requested);
-    if (!parts.ok) {
-      return false;
-    }
-    const parsed = parseExifCoordinate(
-      parts.value.degrees,
-      parts.value.reference,
-      requested.axis
-    );
-    return parsed.value !== null && typedValuesEqual(current, parsed.value);
-  }
-  return false;
-}
-
-function addLeftoverEffect(
-  effects: Array<Effect>,
-  changeIndex: number,
-  field: string,
-  left: Array<string>
-): void {
-  if (left.length === 0) {
-    return;
-  }
-  effects.push({
-    code: 'COPY_REMAINS',
-    message: `Change ${changeIndex} leaves ${left.length} ${field} occurrence${left.length === 1 ? '' : 's'} unchanged.`,
-    requiresAcknowledgement: true,
-    targets: [...left],
-  });
-}
-
-function isMpfPresent(jpeg: JpegFile): boolean {
-  return jpeg.markers.some(
-    (marker) =>
-      marker.marker === JPEG_MARKER_APP2 &&
-      marker.hasLength &&
-      startsWithBytes(marker.payload, 'MPF\u0000')
-  );
-}
+  buildPreviewChildRequest,
+  effectiveValue,
+  operationAddScope,
+  valuesEquivalent,
+} from './jpeg-edit-plan-support.ts';
 
 export function planJpegEdit(
   input: Uint8Array,
   request: EditRequest,
   options: ResolvedPlanOptions,
-  _context: PlanContext
+  context: PlanContext
 ): Result<PlanDraft> {
-  void _context;
+  return planJpegEditScoped(input, request, options, context, '');
+}
+
+export function planJpegEditScoped(
+  input: Uint8Array,
+  request: EditRequest,
+  options: ResolvedPlanOptions,
+  context: PlanContext,
+  scopePrefix: string
+): Result<PlanDraft> {
+  void context;
   const limits = options.limits;
   if (input.byteLength > limits.maxInputBytes) {
     return errorResult(
@@ -119,12 +50,11 @@ export function planJpegEdit(
       `Input is ${input.byteLength} bytes; maxInputBytes is ${limits.maxInputBytes}.`
     );
   }
-  const parsedJpeg = parseJpeg(input, limits);
-  if (!parsedJpeg.ok) {
-    return errorResult(parsedJpeg.error.code, parsedJpeg.error.message);
+  const structure = collectJpegEditStructure(input, scopePrefix, limits);
+  if (!structure.ok) {
+    return errorResult(structure.error.code, structure.error.message);
   }
-  const jpeg = parsedJpeg.value;
-  const inspected = inspectJpeg(input, {
+  const inspected = inspectJpegScoped(input, scopePrefix, {
     limits,
     diagnosticsLevel: options.diagnosticsLevel,
   });
@@ -132,19 +62,24 @@ export function planJpegEdit(
     return errorResult(inspected.error.code, inspected.error.message);
   }
   const inspection = inspected.value;
-  const carriersResult = collectRootExifCarriers(input, jpeg, limits);
-  if (!carriersResult.ok) {
-    return errorResult(carriersResult.error.code, carriersResult.error.message);
-  }
-  const carriers = carriersResult.value;
-  const operations: Array<PlannedOperation> = [];
-  const effects: Array<Effect> = [];
-  const blockers: Array<Diagnostic> = [];
-  const diagnostics: Array<Diagnostic> = [];
   const rootSubject = inspection.subjects[0];
   if (!rootSubject) {
     return errorResult('JPEG_INVALID', 'Inspection has no root subject.');
   }
+  const operations: Array<PlannedOperation> = [];
+  const blockers: Array<Diagnostic> = [];
+  const diagnostics: Array<Diagnostic> = [];
+  const occurrenceMap = new Map<string, Occurrence>();
+  for (const field of rootSubject.fields) {
+    for (const occurrence of field.occurrences) {
+      occurrenceMap.set(occurrence.id, occurrence);
+    }
+  }
+  const slotForOccurrence = (occurrence: Occurrence): string | undefined =>
+    structure.value.previewSlots.find((slot) =>
+      occurrence.scope.startsWith(`${slot.id}/`)
+    )?.id;
+
   request.changes.forEach((change, changeIndex) => {
     if (change.op === 'remove') {
       blockers.push(
@@ -220,7 +155,11 @@ export function planJpegEdit(
           );
           return;
         }
-        const home = resolveExifAddHome(definition, carriers);
+        const home = operationAddScope(
+          definition,
+          structure.value,
+          scopePrefix
+        );
         if (!home.ok) {
           blockers.push(error(home.error.code, home.error.message));
           return;
@@ -231,12 +170,11 @@ export function planJpegEdit(
           outcome: 'add',
           subject,
           field: change.field,
-          scope: home.value.ifdScope,
+          scope: home.value,
           value: typed,
         });
         return;
       }
-      const leftover: Array<string> = [];
       for (const occurrence of selected) {
         if (
           !occurrence.editable ||
@@ -262,35 +200,8 @@ export function planJpegEdit(
           );
           continue;
         }
-        if (valuesEquivalent(definition, occurrence.value, typed)) {
-          operations.push({
-            change: changeIndex,
-            op: 'set',
-            outcome: 'unchanged',
-            subject,
-            field: change.field,
-            occurrence: occurrence.id,
-            scope: occurrence.scope,
-            value: typed,
-          });
-          continue;
-        }
-        const resolved = resolvePrimaryExifOccurrence(
-          occurrence,
-          definition,
-          carriers
-        );
-        if (!resolved.ok) {
-          const reason =
-            resolved.reason === 'UNSUPPORTED_HOME'
-              ? 'OPERATION_UNSUPPORTED'
-              : resolved.reason;
-          const message =
-            resolved.reason === 'UNSUPPORTED_HOME'
-              ? `Occurrence ${occurrence.id} uses a home whose write is not implemented in this build.`
-              : resolved.reason === 'EXIF_COMPANION_AMBIGUOUS'
-                ? `Occurrence ${occurrence.id} has an ambiguous EXIF companion.`
-                : resolved.message;
+        const effective = effectiveValue(definition, occurrence, typed);
+        if (!effective.ok) {
           operations.push({
             change: changeIndex,
             op: 'set',
@@ -300,27 +211,12 @@ export function planJpegEdit(
             occurrence: occurrence.id,
             scope: occurrence.scope,
             value: typed,
-            reason,
-          });
-          blockers.push(error(reason, message));
-          continue;
-        }
-        if (resolved.value.ambiguousCompanionTags.length > 0) {
-          operations.push({
-            change: changeIndex,
-            op: 'set',
-            outcome: 'blocked',
-            subject,
-            field: change.field,
-            occurrence: occurrence.id,
-            scope: occurrence.scope,
-            value: typed,
-            reason: 'EXIF_COMPANION_AMBIGUOUS',
+            reason: effective.error.code,
           });
           blockers.push(
             error(
-              'EXIF_COMPANION_AMBIGUOUS',
-              `Occurrence ${occurrence.id} has an ambiguous EXIF companion.`
+              effective.error.code,
+              `${occurrence.id}: ${effective.error.message}`
             )
           );
           continue;
@@ -328,12 +224,18 @@ export function planJpegEdit(
         operations.push({
           change: changeIndex,
           op: 'set',
-          outcome: 'replace',
+          outcome: valuesEquivalent(
+            definition,
+            occurrence.value,
+            effective.value
+          )
+            ? 'unchanged'
+            : 'replace',
           subject,
           field: change.field,
           occurrence: occurrence.id,
           scope: occurrence.scope,
-          value: typed,
+          value: effective.value,
         });
       }
       for (const occurrence of excluded) {
@@ -347,11 +249,8 @@ export function planJpegEdit(
           scope: occurrence.scope,
           reason: 'EXCLUDED_BY_REQUEST',
         });
-        leftover.push(occurrence.id);
       }
-      addLeftoverEffect(effects, changeIndex, change.field, leftover);
     } else {
-      const leftover: Array<string> = [];
       for (const occurrence of selected) {
         if (
           !occurrence.deletable ||
@@ -371,31 +270,6 @@ export function planJpegEdit(
             scope: occurrence.scope,
             reason,
           });
-          leftover.push(occurrence.id);
-          continue;
-        }
-        const resolved = resolvePrimaryExifOccurrence(
-          occurrence,
-          definition,
-          carriers
-        );
-        if (!resolved.ok || resolved.value.ambiguousCompanionTags.length > 0) {
-          const reason = !resolved.ok
-            ? resolved.reason === 'UNSUPPORTED_HOME'
-              ? 'OPERATION_UNSUPPORTED'
-              : resolved.reason
-            : 'EXIF_COMPANION_AMBIGUOUS';
-          operations.push({
-            change: changeIndex,
-            op: 'delete',
-            outcome: 'remaining',
-            subject,
-            field: change.field,
-            occurrence: occurrence.id,
-            scope: occurrence.scope,
-            reason,
-          });
-          leftover.push(occurrence.id);
           continue;
         }
         operations.push({
@@ -419,58 +293,10 @@ export function planJpegEdit(
           scope: occurrence.scope,
           reason: 'EXCLUDED_BY_REQUEST',
         });
-        leftover.push(occurrence.id);
-      }
-      addLeftoverEffect(effects, changeIndex, change.field, leftover);
-    }
-    if (definition.id === 'technical.orientation') {
-      const changed = operations.some(
-        (operation) =>
-          operation.change === changeIndex &&
-          (operation.outcome === 'add' ||
-            operation.outcome === 'replace' ||
-            operation.outcome === 'remove')
-      );
-      if (changed) {
-        const targets: Array<string> = [];
-        for (const operation of operations) {
-          if (
-            operation.change === changeIndex &&
-            operation.occurrence !== undefined
-          ) {
-            targets.push(operation.occurrence);
-          }
-        }
-        effects.push({
-          code: 'INTERPRETATION_CHANGED',
-          message:
-            'Changing or removing orientation changes how the image is displayed.',
-          requiresAcknowledgement: false,
-          targets,
-        });
       }
     }
   });
-  const compiled = compileJpegExifEdits({
-    jpeg,
-    carriers,
-    inspection,
-    operations,
-    limits,
-  });
-  if (!compiled.ok) {
-    return errorResult(compiled.error.code, compiled.error.message);
-  }
-  for (const [operationIndex, diagnostic] of compiled.value.operationErrors) {
-    const operation = operations[operationIndex];
-    if (operation) {
-      operation.outcome = 'blocked';
-      operation.reason = diagnostic.code;
-    }
-    blockers.push({...diagnostic, severity: 'error'});
-  }
-  let projectedOutputBytes: number | undefined;
-  let addedMetadataBytes: number | undefined;
+
   const hasWrites = operations.some(
     (operation) =>
       operation.outcome === 'add' ||
@@ -499,51 +325,202 @@ export function planJpegEdit(
       }
     }
   }
-  if (hasWrites && isMpfPresent(jpeg)) {
-    const firstMpf = jpeg.markers.find(
-      (marker) =>
-        marker.marker === JPEG_MARKER_APP2 &&
-        marker.hasLength &&
-        startsWithBytes(marker.payload, 'MPF\u0000')
-    )!;
-    const unsafe = [...compiled.value.existing.keys()].some((ordinal) => {
-      const carrier = carriers.find(
-        (candidate) => candidate.ordinal === ordinal
-      );
+
+  const childWrites = new Map<
+    string,
+    {plan: PlanDraft; input: Uint8Array; request: EditRequest}
+  >();
+  for (const slot of structure.value.previewSlots) {
+    const slotOperations = operations.filter((operation) => {
+      if (operation.outcome !== 'replace' && operation.outcome !== 'remove') {
+        return false;
+      }
+      const occurrence =
+        operation.occurrence === undefined
+          ? undefined
+          : occurrenceMap.get(operation.occurrence);
       return (
-        carrier !== undefined &&
-        firstMpf.start < (jpeg.markers[carrier.markerIndex]?.start ?? Infinity)
+        occurrence !== undefined && slotForOccurrence(occurrence) === slot.id
       );
     });
-    if (unsafe) {
-      blockers.push(
-        error(
-          'OPERATION_UNSUPPORTED',
-          'Editing EXIF after an MPF index would invalidate MPF-relative image offsets.'
-        )
-      );
-      for (const operation of operations) {
-        if (
-          operation.outcome === 'add' ||
-          operation.outcome === 'replace' ||
-          operation.outcome === 'remove'
-        ) {
+    if (slotOperations.length === 0) {
+      continue;
+    }
+    const childRequest = buildPreviewChildRequest(
+      request,
+      slotOperations,
+      slot.id,
+      occurrenceMap
+    );
+    if (childRequest.changes.length === 0) {
+      continue;
+    }
+    const childPlan = planJpegEditScoped(
+      slot.bytes,
+      childRequest,
+      options,
+      context,
+      `${slot.id}/`
+    );
+    if (!childPlan.ok) {
+      for (const operation of slotOperations) {
+        if (operation.op === 'delete') {
+          operation.outcome = 'remaining';
+          operation.reason = childPlan.error.code;
+        } else {
           operation.outcome = 'blocked';
-          operation.reason = 'OPERATION_UNSUPPORTED';
+          operation.reason = childPlan.error.code;
+          blockers.push(error(childPlan.error.code, childPlan.error.message));
         }
       }
+      continue;
+    }
+    if (childPlan.value.blockers.length > 0) {
+      const code = childPlan.value.blockers[0]?.code ?? 'OPERATION_UNSUPPORTED';
+      const message =
+        childPlan.value.blockers[0]?.message ?? 'The preview edit is blocked.';
+      for (const operation of slotOperations) {
+        if (operation.op === 'delete') {
+          operation.outcome = 'remaining';
+          operation.reason = code;
+        } else {
+          operation.outcome = 'blocked';
+          operation.reason = code;
+          blockers.push(error(code, message));
+        }
+      }
+      continue;
+    }
+    for (const operation of slotOperations) {
+      const childOperation = childPlan.value.operations.find(
+        (candidate) =>
+          candidate.occurrence === operation.occurrence &&
+          candidate.field === operation.field &&
+          candidate.op === operation.op
+      );
+      if (!childOperation) {
+        if (operation.op === 'delete') {
+          operation.outcome = 'remaining';
+          operation.reason = 'OPERATION_UNSUPPORTED';
+        } else {
+          operation.outcome = 'blocked';
+          operation.reason = 'OPERATION_UNSUPPORTED';
+          blockers.push(
+            error(
+              'OPERATION_UNSUPPORTED',
+              `Preview occurrence ${operation.occurrence} has no writable home.`
+            )
+          );
+        }
+        continue;
+      }
+      if (operation.op === 'set') {
+        if (childOperation.outcome === 'replace') {
+          continue;
+        }
+        if (childOperation.outcome === 'unchanged') {
+          operation.outcome = 'unchanged';
+          continue;
+        }
+        const reason = childOperation.reason ?? 'OPERATION_UNSUPPORTED';
+        operation.outcome = 'blocked';
+        operation.reason = reason;
+        blockers.push(
+          error(
+            reason,
+            `Preview occurrence ${operation.occurrence} cannot be written.`
+          )
+        );
+      } else if (childOperation.outcome === 'remove') {
+        continue;
+      } else {
+        operation.outcome = 'remaining';
+        operation.reason = childOperation.reason ?? 'OPERATION_UNSUPPORTED';
+      }
+    }
+    const stillWrites = slotOperations.some(
+      (operation) =>
+        operation.outcome === 'replace' || operation.outcome === 'remove'
+    );
+    if (stillWrites) {
+      childWrites.set(slot.id, {
+        plan: childPlan.value,
+        input: slot.bytes,
+        request: childRequest,
+      });
     }
   }
-  if (blockers.length === 0 && hasWrites) {
-    const built = buildJpegExifOutput({
-      input,
-      jpeg,
-      carriers,
-      compiled: compiled.value,
+
+  const previewReplacements = new Map<string, Uint8Array>();
+  for (const [slotId, child] of childWrites) {
+    const applied = applyJpegEditScoped(
+      child.input,
+      {
+        request: child.request,
+        options,
+        operations: child.plan.operations,
+        plannedRemoved: child.plan.plannedRemoved,
+        plannedRetained: child.plan.plannedRetained,
+        diagnostics: child.plan.diagnostics,
+      },
+      {
+        limits,
+        diagnosticsLevel: options.diagnosticsLevel,
+        keepInvalidatedProofs: options.keepInvalidatedProofs,
+      },
+      `${slotId}/`
+    );
+    if (!applied.ok) {
+      if (blockers.length === 0) {
+        blockers.push(error(applied.error.code, applied.error.message));
+      }
+      for (const operation of operations) {
+        if (operation.outcome !== 'replace' && operation.outcome !== 'remove') {
+          continue;
+        }
+        const occurrence =
+          operation.occurrence === undefined
+            ? undefined
+            : occurrenceMap.get(operation.occurrence);
+        if (occurrence && slotForOccurrence(occurrence) === slotId) {
+          operation.outcome = 'blocked';
+          operation.reason = applied.error.code;
+        }
+      }
+      continue;
+    }
+    previewReplacements.set(slotId, applied.value.output);
+  }
+
+  const directWrites: Array<IndexedOperation> = [];
+  operations.forEach((operation, index) => {
+    if (
+      operation.outcome !== 'add' &&
+      operation.outcome !== 'replace' &&
+      operation.outcome !== 'remove'
+    ) {
+      return;
+    }
+    if (operation.occurrence !== undefined) {
+      const occurrence = occurrenceMap.get(operation.occurrence);
+      if (occurrence && slotForOccurrence(occurrence) !== undefined) {
+        return;
+      }
+    }
+    directWrites.push({index, operation});
+  });
+
+  let output: Uint8Array | undefined;
+  if (directWrites.length > 0 || previewReplacements.size > 0) {
+    const executed = executeJpegUnitEdits({
+      structure: structure.value,
+      inspection,
+      operations: directWrites,
+      previewReplacements,
       limits,
     });
-    if (!built.ok) {
-      blockers.push(error(built.error.code, built.error.message));
+    if (!executed.ok) {
+      blockers.push(error(executed.error.code, executed.error.message));
       for (const operation of operations) {
         if (
           operation.outcome === 'add' ||
@@ -551,17 +528,73 @@ export function planJpegEdit(
           operation.outcome === 'remove'
         ) {
           operation.outcome = 'blocked';
-          operation.reason = built.error.code;
+          operation.reason = executed.error.code;
         }
       }
     } else {
-      projectedOutputBytes = built.value.byteLength;
-      addedMetadataBytes = Math.max(
-        0,
-        built.value.byteLength - input.byteLength
-      );
+      for (const [opIndex, diagnostic] of executed.value.operationErrors) {
+        const operation = operations[opIndex];
+        if (!operation) {
+          continue;
+        }
+        if (operation.op === 'delete' && operation.outcome === 'remove') {
+          operation.outcome = 'remaining';
+          operation.reason = diagnostic.code;
+        } else {
+          operation.outcome = 'blocked';
+          operation.reason = diagnostic.code;
+          blockers.push({...diagnostic, severity: 'error'});
+        }
+      }
+      output = executed.value.output;
     }
   }
+
+  const effects: Array<Effect> = [];
+  request.changes.forEach((change, changeIndex) => {
+    if (change.op === 'remove') {
+      return;
+    }
+    const leftover = operations.flatMap((operation) =>
+      operation.change === changeIndex &&
+      (operation.outcome === 'remaining' || operation.outcome === 'excluded') &&
+      operation.occurrence !== undefined
+        ? [operation.occurrence]
+        : []
+    );
+    if (leftover.length > 0) {
+      effects.push({
+        code: 'COPY_REMAINS',
+        message: `Change ${changeIndex} leaves ${leftover.length} ${change.field} occurrence${leftover.length === 1 ? '' : 's'} unchanged.`,
+        requiresAcknowledgement: true,
+        targets: leftover,
+      });
+    }
+    if (change.field === 'technical.orientation') {
+      const changed = operations.some(
+        (operation) =>
+          operation.change === changeIndex &&
+          (operation.outcome === 'add' ||
+            operation.outcome === 'replace' ||
+            operation.outcome === 'remove')
+      );
+      if (changed) {
+        const targets = operations.flatMap((operation) =>
+          operation.change === changeIndex && operation.occurrence !== undefined
+            ? [operation.occurrence]
+            : []
+        );
+        effects.push({
+          code: 'INTERPRETATION_CHANGED',
+          message:
+            'Changing or removing orientation changes how the image is displayed.',
+          requiresAcknowledgement: false,
+          targets,
+        });
+      }
+    }
+  });
+
   const plannedRemoved: Array<ItemRef> = operations
     .filter(
       (operation) => operation.op === 'delete' && operation.outcome === 'remove'
@@ -581,6 +614,10 @@ export function planJpegEdit(
           ]
     );
   void diagnostics;
+  const projectedOutputBytes =
+    output !== undefined && blockers.length === 0
+      ? output.byteLength
+      : undefined;
   return ok({
     operations,
     plannedRemoved,
@@ -589,6 +626,13 @@ export function planJpegEdit(
     diagnostics,
     blockers,
     ...(projectedOutputBytes === undefined ? null : {projectedOutputBytes}),
-    ...(addedMetadataBytes === undefined ? null : {addedMetadataBytes}),
+    ...(projectedOutputBytes === undefined
+      ? null
+      : {
+          addedMetadataBytes: Math.max(
+            0,
+            projectedOutputBytes - input.byteLength
+          ),
+        }),
   });
 }

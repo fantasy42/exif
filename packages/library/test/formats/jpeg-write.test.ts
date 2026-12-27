@@ -1308,7 +1308,7 @@ describe('JPEG EXIF write boundaries, creation and preservation', () => {
 });
 
 describe('JPEG write selection, remaining copies and failures', () => {
-  test('default set blocks on a non-EXIF copy while only/allExcept leave it acknowledged', async () => {
+  test('default set updates every copy while allExcept leaves the excluded copy acknowledged', async () => {
     const comment = RICH_INSPECTION.subjects[0]!.fields.find(
       (view) => view.field === 'comment'
     )!;
@@ -1321,12 +1321,21 @@ describe('JPEG write selection, remaining copies and failures', () => {
     const all = await planJpeg(RICH, [
       {op: 'set', field: 'comment', value: 'Targeted comment'},
     ]);
-    expect(all.applicable).toBe(false);
+    expect(all.applicable).toBe(true);
     expect(
       all.operations.find(
         (operation) => operation.occurrence === comOccurrence.id
       )
-    ).toMatchObject({outcome: 'blocked', reason: 'OPERATION_UNSUPPORTED'});
+    ).toMatchObject({outcome: 'replace'});
+    const appliedAll = await applyJpeg(RICH, all);
+    const afterAll = inspectOrThrow(appliedAll.output, 'comment all');
+    expect(fieldOccurrences(afterAll, 'comment')).toMatchObject([
+      {
+        scope: 'jpeg:app1:exif:1/exif',
+        value: {kind: 'text', text: 'Targeted comment'},
+      },
+      {scope: 'jpeg:com:1', value: {kind: 'text', text: 'Targeted comment'}},
+    ]);
     const targeted = await planJpeg(RICH, [
       {
         op: 'set',
@@ -1375,31 +1384,52 @@ describe('JPEG write selection, remaining copies and failures', () => {
     ]);
   });
 
-  test('deleting a field leaves only unselected and non-EXIF copies with COPY_REMAINS', async () => {
+  test('deleting a field removes every selected copy and leaves excluded copies with COPY_REMAINS', async () => {
     const plan = await planJpeg(RICH, [{op: 'delete', field: 'comment'}]);
     expect(plan.applicable).toBe(true);
-    const exifOperation = plan.operations.find((operation) =>
-      operation.scope?.startsWith('jpeg:app1:exif:')
-    );
-    const comOperation = plan.operations.find((operation) =>
-      operation.scope?.startsWith('jpeg:com:')
-    );
-    expect(exifOperation).toMatchObject({outcome: 'remove'});
-    expect(comOperation).toMatchObject({
-      outcome: 'remaining',
-      reason: 'OPERATION_UNSUPPORTED',
-    });
-    expect(plan.effects).toMatchObject([
-      {code: 'COPY_REMAINS', requiresAcknowledgement: true},
-    ]);
+    expect(
+      plan.operations.every((operation) => operation.outcome === 'remove')
+    ).toBe(true);
+    expect(plan.effects).toEqual([]);
     const applied = await applyJpeg(RICH, plan);
     const after = inspectOrThrow(applied.output, 'comment deleted');
-    expect(fieldOccurrences(after, 'comment')).toMatchObject([
+    expect(fieldOccurrences(after, 'comment')).toEqual([]);
+    expect(applied.report.removed).toHaveLength(2);
+    const comOccurrence = RICH_INSPECTION.subjects[0]!.fields.find(
+      (view) => view.field === 'comment'
+    )!.occurrences.find((occurrence) =>
+      occurrence.scope.startsWith('jpeg:com:')
+    )!;
+    const targeted = await planJpeg(RICH, [
+      {
+        op: 'delete',
+        field: 'comment',
+        targets: {mode: 'allExcept', exclude: [comOccurrence.id]},
+      },
+    ]);
+    expect(targeted.applicable).toBe(true);
+    expect(
+      targeted.operations.find(
+        (operation) => operation.occurrence === comOccurrence.id
+      )
+    ).toMatchObject({outcome: 'excluded', reason: 'EXCLUDED_BY_REQUEST'});
+    expect(targeted.effects).toMatchObject([
+      {
+        code: 'COPY_REMAINS',
+        requiresAcknowledgement: true,
+        targets: [comOccurrence.id],
+      },
+    ]);
+    const appliedTargeted = await applyJpeg(RICH, targeted);
+    const afterTargeted = inspectOrThrow(
+      appliedTargeted.output,
+      'comment partly deleted'
+    );
+    expect(fieldOccurrences(afterTargeted, 'comment')).toMatchObject([
       {scope: 'jpeg:com:1', value: {kind: 'text', text: 'Primary COM comment'}},
     ]);
-    expect(applied.report.removed).toHaveLength(1);
-    expect(applied.report.remaining).toMatchObject([
-      {id: comOperation!.occurrence, reason: 'OPERATION_UNSUPPORTED'},
+    expect(appliedTargeted.report.remaining).toMatchObject([
+      {id: comOccurrence.id, reason: 'EXCLUDED_BY_REQUEST'},
     ]);
   });
 

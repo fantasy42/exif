@@ -630,3 +630,36 @@ export function replaceXmlStringRange(
   }
   return ok(output);
 }
+
+export function spliceXmlStringRange(
+  document: XmlDocument,
+  start: number,
+  end: number,
+  replacement: string
+): Result<Uint8Array> {
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    end < start ||
+    end > document.text.length
+  ) {
+    return errorResult(
+      'XML_RANGE_INVALID',
+      'String range is outside the decoded XML text.'
+    );
+  }
+  const byteStart = document.stringToByte[start]!;
+  const byteEnd = document.stringToByte[end]!;
+  const encoded =
+    document.encoding.name === 'utf8'
+      ? encodeUtf8(replacement)
+      : encodeUtf16(replacement, document.encoding.name === 'utf16le');
+  const output = new Uint8Array(
+    document.source.length - (byteEnd - byteStart) + encoded.length
+  );
+  output.set(document.source.subarray(0, byteStart), 0);
+  output.set(encoded, byteStart);
+  output.set(document.source.subarray(byteEnd), byteStart + encoded.length);
+  return ok(output);
+}

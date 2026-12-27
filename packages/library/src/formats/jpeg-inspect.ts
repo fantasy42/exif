@@ -45,7 +45,6 @@ import {
   InspectionLimitSignal,
   limitDiagnostic,
 } from './image-inspection.ts';
-import {decodeComText} from './image-value-codecs.ts';
 import {processExifApp1} from './jpeg-exif-carrier.ts';
 import {processIcc} from './jpeg-icc-carriers.ts';
 import {collectJpegJumbfStores} from './jpeg-jumbf-carriers.ts';
@@ -53,6 +52,7 @@ import {
   JFIF_HEADER,
   JFXX_HEADER,
   processApp14,
+  processCom,
   processJfif,
   processJfxx,
   processUnknownApp,
@@ -83,55 +83,6 @@ function warningWithScope(
   scope: string
 ): Diagnostic {
   return warning(code, message, {subject, scope});
-}
-
-function processCom(
-  context: JpegCarrierContext,
-  payload: Uint8Array,
-  scope: string
-): void {
-  const {draft, subject} = context;
-  const decoded = decodeComText(payload);
-  const entry = draft.addEntry({
-    subject,
-    scope,
-    family: 'container',
-    key: 'container:COM',
-    raw: {
-      type: 'jpeg.comment',
-      ...(decoded.ok
-        ? {data: decoded.value, text: decoded.value}
-        : {data: null}),
-      bytes: payload.slice(),
-    },
-    role: 'metadata',
-    editable: true,
-    deletable: true,
-    value: decoded.ok ? {kind: 'text', text: decoded.value} : null,
-    valueState: decoded.ok ? 'known' : 'invalid',
-    diagnostics: decoded.ok
-      ? []
-      : [
-          warningWithScope(
-            decoded.error.code,
-            decoded.error.message,
-            subject,
-            scope
-          ),
-        ],
-  });
-  draft.addOccurrence({
-    subject,
-    field: 'comment',
-    valueKind: 'text',
-    location: `${scope}/com`,
-    scope,
-    entries: [entry.id],
-    value: decoded.ok ? {kind: 'text', text: decoded.value} : null,
-    state: decoded.ok ? 'known' : 'invalid',
-    editable: true,
-    deletable: true,
-  });
 }
 
 function uncoveredRanges(
@@ -781,6 +732,14 @@ export function inspectJpeg(
   input: Bytes,
   options?: InspectOptions
 ): Result<Inspection> {
+  return inspectJpegScoped(input, '', options);
+}
+
+export function inspectJpegScoped(
+  input: Bytes,
+  scopePrefix: string,
+  options?: InspectOptions
+): Result<Inspection> {
   const resolved = resolveInspectOptions(options);
   if (!resolved.ok) {
     return resolved;
@@ -802,7 +761,7 @@ export function inspectJpeg(
         kind: 'root',
         label: 'JPEG image',
         depth: 0,
-        scopePrefix: '',
+        scopePrefix,
       },
       draft,
       limits,

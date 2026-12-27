@@ -244,12 +244,38 @@ export function readXmpCarrier(input: ReadXmpCarrierInput): void {
             }
           }
           const readOnly = definition.id === 'technical.bitsPerChannel';
+          let part = occurrence.part;
+          if (part?.startsWith('item:')) {
+            const itemIndex = Number(part.slice('item:'.length));
+            const lang = info.childEntries[itemIndex]?.node.lang;
+            const earlierSameLanguage = info.childEntries
+              .slice(0, itemIndex)
+              .filter((child) => child.node.lang === lang).length;
+            const base = `lang:${lang ?? ''}`;
+            part =
+              earlierSameLanguage === 0
+                ? base
+                : `${base}:${earlierSameLanguage}`;
+          }
+          const sameNameBefore = context.infos
+            .slice(0, info.propertyIndex)
+            .filter(
+              (candidate) =>
+                candidate.property.name.namespaceUri === mapping.namespace &&
+                candidate.property.name.localName === mapping.localName
+            ).length;
+          const sameNameTotal = context.infos.filter(
+            (candidate) =>
+              candidate.property.name.namespaceUri === mapping.namespace &&
+              candidate.property.name.localName === mapping.localName
+          ).length;
+          const locationSuffix = sameNameTotal > 1 ? `#${sameNameBefore}` : '';
           input.draft.addOccurrence({
             subject: context.subject,
             field: definition.id,
             valueKind: definition.valueKind,
-            location: `${context.carrierScope}/xmp/${mapping.namespace}|${mapping.localName}#${info.propertyIndex}`,
-            ...(occurrence.part === undefined ? null : {part: occurrence.part}),
+            location: `${context.carrierScope}/xmp/${mapping.namespace}|${mapping.localName}${locationSuffix}`,
+            ...(part === undefined ? null : {part}),
             scope: context.carrierScope,
             entries: entryIds,
             value: occurrence.value,
