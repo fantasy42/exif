@@ -106,16 +106,17 @@ export function cleanPhotoshopCarriers(session: CleanSession): Result<void> {
         resource.id === PHOTOSHOP_IPTCDIGEST_RESOURCE ||
         resource.id === PHOTOSHOP_THUMBNAIL_RESOURCE_ID
       ) {
-        if (resource.id === PHOTOSHOP_IPTCDIGEST_RESOURCE) {
-          session.addRemoved({
-            id: entryId,
-            kind: 'metadata',
-            label: 'Photoshop IPTC digest resource',
-            subject: subjectId,
-            scope: carrier.scope,
-            reason: 'metadata removed',
-          });
-        }
+        const isThumbnail = resource.id === PHOTOSHOP_THUMBNAIL_RESOURCE_ID;
+        session.addRemoved({
+          id: entryId,
+          kind: isThumbnail ? 'preview' : 'metadata',
+          label: isThumbnail
+            ? 'Photoshop thumbnail resource'
+            : 'Photoshop IPTC digest resource',
+          subject: subjectId,
+          scope: carrier.scope,
+          reason: isThumbnail ? 'preview removed' : 'metadata removed',
+        });
         continue;
       }
       if (resource.id === PHOTOSHOP_EXIF_RESOURCE) {

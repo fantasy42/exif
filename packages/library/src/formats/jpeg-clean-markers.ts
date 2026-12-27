@@ -21,6 +21,7 @@ import {bytesEqual} from './jpeg-edit-support.ts';
 export function cleanRemainingMarkers(session: CleanSession): Result<void> {
   const {structure, inspection, subjectId, strip} = session;
   const scopePrefix = session.unit.scopePrefix;
+  let jfxxOrdinal = 0;
   for (
     let markerIndex = 0;
     markerIndex < structure.jpeg.markers.length;
@@ -64,9 +65,8 @@ export function cleanRemainingMarkers(session: CleanSession): Result<void> {
           label: 'JFIF APP0 version and color context',
           subject: subjectId,
           scope: versionEntry?.scope ?? scope,
-          reason: 'interpretation',
-          detail:
-            'JFIF marker presence and version are kept for interpretation.',
+          reason: 'rendering',
+          detail: 'JFIF marker presence and version are structural.',
         });
         const view = new DataView(
           payload.buffer,
@@ -111,6 +111,20 @@ export function cleanRemainingMarkers(session: CleanSession): Result<void> {
         continue;
       }
       if (startsWithBytes(payload, JFXX_HEADER)) {
+        jfxxOrdinal += 1;
+        const scope = `${scopePrefix}jpeg:app0:jfxx:${jfxxOrdinal}`;
+        const entry = inspection.entries.find(
+          (candidate) =>
+            candidate.subject === subjectId && candidate.scope === scope
+        );
+        session.addRemoved({
+          id: entry?.id ?? session.syntheticId(scope, 'jfxx'),
+          kind: 'preview',
+          label: 'JFXX APP0 preview carrier',
+          subject: subjectId,
+          scope,
+          reason: 'preview removed',
+        });
         const set = session.addMarkerEdit(markerIndex, {kind: 'remove'});
         if (!set.ok) {
           return set;

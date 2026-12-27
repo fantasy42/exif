@@ -6,9 +6,11 @@ import {describe, expect, test} from 'vite-plus/test';
 
 import {parseJpeg, spliceJpeg} from '../../src/codecs/jpeg.ts';
 import {buildTiff} from '../../src/codecs/exif-tiff.ts';
+import {serializePhotoshopIrb} from '../../src/codecs/iptc-photoshop.ts';
 import {
   JPEG_MARKER_APP0,
   JPEG_MARKER_APP1,
+  JPEG_MARKER_APP13,
   JPEG_MARKER_APP2,
   JPEG_MARKER_SOS,
 } from '../../src/codecs/jpeg-types.ts';
@@ -216,7 +218,7 @@ describe('JPEG clean', () => {
           reason: 'interpretation',
         }),
         expect.objectContaining({kind: 'icc', reason: 'interpretation'}),
-        expect.objectContaining({kind: 'jfif', reason: 'interpretation'}),
+        expect.objectContaining({kind: 'jfif', reason: 'rendering'}),
       ])
     );
     const digest = sha256Hex(RICH);
@@ -296,6 +298,16 @@ describe('JPEG clean', () => {
         requiresAcknowledgement: true,
       }),
     ]);
+    expect(
+      plan.value.plannedRetained.some(
+        (item) => item.kind === 'jfif' && item.reason === 'rendering'
+      )
+    ).toBe(true);
+    expect(
+      plan.value.plannedRetained.some(
+        (item) => item.reason === 'interpretation'
+      )
+    ).toBe(false);
     expect(plan.value.effects[0]?.targets?.length).toBeGreaterThanOrEqual(2);
     const missing = await applyPlan(RICH, plan.value);
     expect(missing).toMatchObject({
@@ -422,11 +434,9 @@ describe('JPEG clean', () => {
     if (!plan.ok) {
       return;
     }
-    expect(plan.value.effects).toEqual([
-      expect.objectContaining({
-        code: 'INTERPRETATION_CHANGED',
-        requiresAcknowledgement: true,
-      }),
+    expect(plan.value.effects.map((effect) => effect.code).sort()).toEqual([
+      'INTERPRETATION_CHANGED',
+      'RESIDUE_REMOVED',
     ]);
     const output = await applyPlanWithAcks(COMPREHENSIVE, plan.value);
     const inspected = await inspect(output);
@@ -458,6 +468,17 @@ describe('JPEG clean', () => {
     if (!plan.ok) {
       return;
     }
+    expect(plan.value.effects).toEqual([
+      expect.objectContaining({
+        code: 'RESIDUE_REMOVED',
+        requiresAcknowledgement: true,
+      }),
+    ]);
+    const missing = await applyPlan(TRAILING, plan.value);
+    expect(missing).toMatchObject({
+      ok: false,
+      error: {code: 'ACKNOWLEDGEMENT_REQUIRED'},
+    });
     const output = await applyPlanWithAcks(TRAILING, plan.value);
     expect(containsText(output, 'STALE-GENERATION-TOKEN')).toBe(false);
     expect(containsText(output, 'Old Generation Camera')).toBe(false);
@@ -521,6 +542,96 @@ describe('JPEG clean', () => {
     }
   });
 
+  test('reports malformed JFXX and Photoshop thumbnail carriers removed by clean', async () => {
+    const parsed = parseJpeg(PLAIN);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const sos = parsed.value.markers.findIndex(
+      (marker) => marker.marker === JPEG_MARKER_SOS
+    );
+    const irb = serializePhotoshopIrb([
+      {
+        id: 0x04_0c,
+        name: '',
+        data: Uint8Array.of(1, 2, 3, 4),
+      },
+    ]);
+    expect(irb.ok).toBe(true);
+    if (!irb.ok) {
+      return;
+    }
+    const photoshopPayload = new Uint8Array([
+      ...encoder.encode('Photoshop 3.0\u0000'),
+      ...irb.value,
+    ]);
+    const inserted = spliceJpeg(PLAIN, [
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_APP0,
+        payload: encoder.encode('JFXX\u0000'),
+      },
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_APP0,
+        payload: encoder.encode('JFXX\u0000\u0010'),
+      },
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_APP13,
+        payload: photoshopPayload,
+      },
+    ]);
+    expect(inserted.ok).toBe(true);
+    if (!inserted.ok) {
+      return;
+    }
+    const inspection = await inspect(inserted.value);
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) {
+      return;
+    }
+    const jfxxEntries = inspection.value.entries.filter((entry) =>
+      entry.key.startsWith('container:JFXX')
+    );
+    expect(jfxxEntries).toHaveLength(2);
+    const thumbnailEntry = inspection.value.entries.find(
+      (entry) => entry.key === 'photoshop:0x040c'
+    );
+    expect(thumbnailEntry).toBeDefined();
+    expect(
+      inspection.value.resources.filter(
+        (resource) => resource.kind === 'preview'
+      )
+    ).toEqual([]);
+    const plan = await planClean(inserted.value);
+    expect(plan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!plan.ok) {
+      return;
+    }
+    for (const entry of [...jfxxEntries, thumbnailEntry]) {
+      expect(plan.value.plannedRemoved).toContainEqual(
+        expect.objectContaining({id: entry?.id})
+      );
+    }
+    const output = await applyPlanWithAcks(inserted.value, plan.value);
+    const after = await inspect(output);
+    expect(after.ok).toBe(true);
+    if (after.ok) {
+      expect(
+        after.value.entries.some(
+          (entry) =>
+            entry.key.startsWith('container:JFXX') ||
+            entry.key === 'photoshop:0x040c'
+        )
+      ).toBe(false);
+    }
+  });
+
   test('resets JFIF resolution and drops a JFIF thumbnail', async () => {
     const app0 = markerPayloads(PLAIN, JPEG_MARKER_APP0)[0]!;
     const payload = new Uint8Array(app0.byteLength + 3);
@@ -564,7 +675,7 @@ describe('JPEG clean', () => {
       expect.arrayContaining([
         expect.objectContaining({
           kind: 'jfif',
-          reason: 'interpretation',
+          reason: 'rendering',
         }),
       ])
     );

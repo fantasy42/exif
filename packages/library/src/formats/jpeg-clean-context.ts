@@ -18,6 +18,7 @@ import type {InsertEdit, MarkerEdit} from './jpeg-edit-support.ts';
 
 export interface CleanFacts {
   interpretationTargets: Array<string>;
+  residueTargets: Array<string>;
   invalidatedRemoved: Array<ProofRef>;
   invalidatedKept: Array<ProofRef>;
 }
@@ -86,6 +87,7 @@ export function uniqueStrings(values: Iterable<string>): Array<string> {
 
 export function mergeFacts(target: CleanFacts, source: CleanFacts): void {
   target.interpretationTargets.push(...source.interpretationTargets);
+  target.residueTargets.push(...source.residueTargets);
   target.invalidatedRemoved.push(...source.invalidatedRemoved);
   target.invalidatedKept.push(...source.invalidatedKept);
 }

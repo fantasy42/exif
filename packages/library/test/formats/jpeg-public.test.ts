@@ -183,7 +183,18 @@ describe('public JPEG integration', () => {
     const plan = await imagesPlanClean(comprehensive);
     expect(plan).toMatchObject({ok: true, value: {applicable: true}});
     if (plan.ok) {
-      const applied = await imagesApplyPlan(comprehensive, plan.value);
+      const acknowledged = [
+        ...new Set(
+          plan.value.effects
+            .filter((effect) => effect.requiresAcknowledgement)
+            .map((effect) => effect.code)
+        ),
+      ];
+      const applied = await imagesApplyPlan(
+        comprehensive,
+        plan.value,
+        acknowledged.length === 0 ? undefined : {acknowledged}
+      );
       expect(applied.ok).toBe(true);
       if (applied.ok) {
         const inspected = await imagesInspect(applied.value.output);

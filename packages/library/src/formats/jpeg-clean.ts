@@ -111,6 +111,7 @@ function cleanJpegUnit(
   const blockers: Array<Diagnostic> = [];
   const facts: CleanFacts = {
     interpretationTargets: [],
+    residueTargets: [],
     invalidatedRemoved: [],
     invalidatedKept: [],
   };
@@ -187,6 +188,7 @@ function cleanJpegUnit(
       continue;
     }
     if (entry.key === 'container:trailing') {
+      facts.residueTargets.push(entry.id);
       addRemoved({
         id: entry.id,
         kind: 'residue',
@@ -428,6 +430,15 @@ function cleanJpegUnit(
         'Stripping interpretation metadata removes orientation, color profiles or other appearance controls; pixels are not transformed and the image may display differently.',
       requiresAcknowledgement: true,
       targets: interpretationTargets,
+    });
+  }
+  const residueTargets = uniqueStrings(facts.residueTargets);
+  if (residueTargets.length > 0) {
+    effects.push({
+      code: 'RESIDUE_REMOVED',
+      message: `${residueTargets.length} unexplained trailing data item${residueTargets.length === 1 ? '' : 's'} will be removed from the JPEG stream.`,
+      requiresAcknowledgement: true,
+      targets: residueTargets,
     });
   }
   const invalidatedRemoved = uniqueProofs(facts.invalidatedRemoved);
