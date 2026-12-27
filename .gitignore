@@ -18,6 +18,8 @@ dist-ssr
 .env.*
 !.env.example
 
+.temp/
+
 # Editor directories and files
 .vscode/*
 !.vscode/settings.json
