@@ -621,24 +621,16 @@ describe('JPEG EXIF writes against independent readers', () => {
             {tag: 'XMP-exif:FlashMode', value: 1},
             {tag: 'XMP-exif:FlashRedEyeMode', value: false},
           ],
-          [`${EXIF}|WhiteBalance`]: [
-            {tag: 'XMP-exif:WhiteBalance', value: 'Manual'},
-          ],
-          [`${EXIF}|MeteringMode`]: [
-            {tag: 'XMP-exif:MeteringMode', value: 'Spot'},
-          ],
-          [`${EXIF}|ExposureMode`]: [
-            {tag: 'XMP-exif:ExposureMode', value: 'Auto bracket'},
-          ],
+          [`${EXIF}|WhiteBalance`]: [{tag: 'XMP-exif:WhiteBalance', value: 1}],
+          [`${EXIF}|MeteringMode`]: [{tag: 'XMP-exif:MeteringMode', value: 3}],
+          [`${EXIF}|ExposureMode`]: [{tag: 'XMP-exif:ExposureMode', value: 2}],
           [`${EXIF}|DigitalZoomRatio`]: [
             {tag: 'XMP-exif:DigitalZoomRatio', value: 2},
           ],
-          [`${EXIF}|Contrast`]: [{tag: 'XMP-exif:Contrast', value: 'Hard'}],
-          [`${EXIF}|Saturation`]: [{tag: 'XMP-exif:Saturation', value: 'Low'}],
-          [`${EXIF}|Sharpness`]: [{tag: 'XMP-exif:Sharpness', value: 'Hard'}],
-          [`${EXIF}|SceneType`]: [
-            {tag: 'XMP-exif:SceneType', value: 'Directly photographed'},
-          ],
+          [`${EXIF}|Contrast`]: [{tag: 'XMP-exif:Contrast', value: 2}],
+          [`${EXIF}|Saturation`]: [{tag: 'XMP-exif:Saturation', value: 1}],
+          [`${EXIF}|Sharpness`]: [{tag: 'XMP-exif:Sharpness', value: 2}],
+          [`${EXIF}|SceneType`]: [{tag: 'XMP-exif:SceneType', value: 1}],
           [`${EXIF}|DateTimeOriginal`]: [
             {
               tag: 'XMP-exif:DateTimeOriginal',
@@ -678,12 +670,8 @@ describe('JPEG EXIF writes against independent readers', () => {
           [`${EXIF}|UserComment`]: [
             {tag: 'XMP-exif:UserComment', value: 'Replacement comment text'},
           ],
-          [`${EXIF}|ColorSpace`]: [
-            {tag: 'XMP-exif:ColorSpace', value: 'Adobe RGB'},
-          ],
-          [`${TIFF}|Orientation`]: [
-            {tag: 'XMP-tiff:Orientation', value: 'Horizontal (normal)'},
-          ],
+          [`${EXIF}|ColorSpace`]: [{tag: 'XMP-exif:ColorSpace', value: 2}],
+          [`${TIFF}|Orientation`]: [{tag: 'XMP-tiff:Orientation', value: 1}],
           [`${TIFF}|XResolution`]: [{tag: 'XMP-tiff:XResolution', value: 150}],
           [`${TIFF}|YResolution`]: [{tag: 'XMP-tiff:YResolution', value: 200}],
           [`${EXIF}|GPSTimeStamp`]: [
@@ -693,7 +681,7 @@ describe('JPEG EXIF writes against independent readers', () => {
             {tag: 'XMP-exifEX:LensSerialNumber', value: 'REPLACEMENT-LENS-9'},
           ],
           [`${EXIF}|SceneCaptureType`]: [
-            {tag: 'XMP-exif:SceneCaptureType', value: 'Portrait'},
+            {tag: 'XMP-exif:SceneCaptureType', value: 2},
           ],
         };
         for (const {definition, mapping} of xmpMatrixMappings()) {

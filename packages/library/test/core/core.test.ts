@@ -981,7 +981,7 @@ describe('value codecs', () => {
     expect(codeFromXmpValue('exif.sharpness', 'High').ok).toBe(false);
     expect(
       codeToXmpValue({kind: 'code', scheme: 'exif.whiteBalance', code: '0'})
-    ).toEqual({ok: true, value: 'Auto'});
+    ).toEqual({ok: true, value: '0'});
     expect(
       codeToXmpValue({
         kind: 'code',
@@ -1242,7 +1242,7 @@ describe('value codecs', () => {
           const encoded = codeToXmpValue(decoded.value);
           expect(encoded.ok).toBe(true);
           if (encoded.ok) {
-            expect(definition.xmp[encoded.value]).toBe(code);
+            expect(encoded.value).toBe(code);
           }
         }
       }

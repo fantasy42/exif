@@ -210,16 +210,14 @@ export function codeToXmpValue(value: CodeValue): Result<string> {
       error: error('VALUE_INVALID', `Unknown code scheme "${value.scheme}".`),
     };
   }
-  for (const [text, code] of Object.entries(definition.xmp)) {
-    if (code === value.code) {
-      return ok(text);
-    }
+  if (!Object.values(definition.xmp).includes(value.code)) {
+    return {
+      ok: false,
+      error: error(
+        'VALUE_NOT_REPRESENTABLE',
+        `Code ${value.code} has no controlled XMP value for ${value.scheme}.`
+      ),
+    };
   }
-  return {
-    ok: false,
-    error: error(
-      'VALUE_NOT_REPRESENTABLE',
-      `Code ${value.code} has no controlled XMP spelling for ${value.scheme}.`
-    ),
-  };
+  return ok(value.code);
 }

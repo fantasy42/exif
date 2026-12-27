@@ -2056,6 +2056,23 @@ describe('JPEG metadata homes generated from the registry', () => {
             }
           }
         }
+        if (definition.valueKind === 'code') {
+          expect(operation?.value?.kind).toBe('code');
+          if (operation?.value?.kind === 'code') {
+            const entriesById = new Map(
+              after.entries.map((entry) => [entry.id, entry])
+            );
+            const entries = (actual?.entries ?? []).map((id) =>
+              entriesById.get(id)
+            );
+            expect(entries.length).toBeGreaterThan(0);
+            for (const entry of entries) {
+              const text = entry?.raw.text;
+              expect(text).toBe(operation.value.code);
+              expect(text).toMatch(/^\d+$/u);
+            }
+          }
+        }
       }
       const remove = await planJpeg(MATRIX, [
         {
@@ -2227,6 +2244,55 @@ describe('JPEG metadata homes generated from the registry', () => {
       'all matrix makes deleted'
     );
     expect(fieldOccurrences(afterRemove, 'camera.make')).toEqual([]);
+  });
+
+  test('rejects fractional values for integer-typed XMP measures', async () => {
+    const cases = [
+      {
+        field: 'lens.focalLength35mm',
+        mapping: {
+          namespace: XMP_NAMESPACES.exif,
+          localName: 'FocalLengthIn35mmFilm',
+        },
+        value: 105.5,
+      },
+      {
+        field: 'exposure.iso',
+        mapping: {
+          namespace: XMP_NAMESPACES.exifEX,
+          localName: 'PhotographicSensitivity',
+        },
+        value: 401.5,
+      },
+      {
+        field: 'exposure.iso',
+        mapping: {
+          namespace: XMP_NAMESPACES.exif,
+          localName: 'ISOSpeedRatings',
+        },
+        value: 401.5,
+      },
+    ];
+    for (const {field, mapping, value} of cases) {
+      const occurrences = xmpOccurrencesForMapping(
+        matrixInspection,
+        field,
+        mapping
+      );
+      expect(occurrences.length).toBeGreaterThan(0);
+      const plan = await planJpeg(MATRIX, [
+        {
+          op: 'set',
+          field,
+          value,
+          targets: {mode: 'only', occurrences: [occurrences[0]!.id]},
+        },
+      ]);
+      expect(plan.applicable).toBe(false);
+      expect(plan.blockers.map((blocker) => blocker.code)).toContain(
+        'VALUE_NOT_REPRESENTABLE'
+      );
+    }
   });
 });
 
