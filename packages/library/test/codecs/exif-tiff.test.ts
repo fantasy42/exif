@@ -18,6 +18,7 @@ import {
   decodeTiffIntegers,
   decodeTiffResolution,
   editTiffEntries,
+  editTiffGraph,
   encodeTiffAscii,
   encodeTiffCoordinate,
   encodeTiffExifDateTime,
@@ -911,10 +912,25 @@ describe('EXIF/TIFF companion field rules', () => {
       ok: true,
       value: ascii('2024:12:26'),
     });
-    expect(encodeTiffGpsTime(time.value!)).toEqual({
-      ok: true,
-      value: ascii('14:25:51.500'),
+    expect(encodeTiffGpsTime(time.value!)).toMatchObject({
+      ok: false,
+      error: {code: 'VALUE_NOT_REPRESENTABLE'},
     });
+    const rationalSeconds = encodeTiffRationals(
+      [
+        {numerator: 14, denominator: 1},
+        {numerator: 25, denominator: 1},
+        {numerator: 103, denominator: 2},
+      ],
+      false,
+      'little'
+    );
+    expect(rationalSeconds.ok).toBe(true);
+    if (rationalSeconds.ok) {
+      expect(
+        encodeTiffGpsTime({...time.value!, fractionalSecond: '5'}, 'little')
+      ).toEqual({ok: true, value: rationalSeconds.value});
+    }
   });
 
   test('decodes rational GPS time without rounding inexact seconds', () => {
@@ -1447,6 +1463,156 @@ describe('EXIF/TIFF offset-preserving overlay', () => {
       ok: false,
       error: {code: 'OPERATION_UNSUPPORTED'},
     });
+  });
+
+  test('adds and removes child IFDs and allows explicit type changes', () => {
+    const built = buildTiff({
+      entries: [{tag: 0x01_0f, type: 2, valueBytes: ascii('ParentCamera')}],
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const parsed = parseTiff(built.value);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const root = parsed.value.ifds[0]!;
+    const added = editTiffGraph(parsed.value, [], {
+      additions: [
+        {
+          parentIfdOffset: root.offset,
+          pointerTag: 0x87_69,
+          entries: [
+            {
+              tag: 0x90_03,
+              type: 2,
+              valueBytes: ascii('2025:01:02 03:04:05'),
+            },
+          ],
+        },
+      ],
+    });
+    expect(added.ok).toBe(true);
+    if (!added.ok) {
+      return;
+    }
+    const addedGraph = parseTiff(added.value);
+    expect(addedGraph.ok).toBe(true);
+    if (addedGraph.ok) {
+      const exif = addedGraph.value.ifds.find((ifd) => ifd.role === 'exif');
+      expect(exif).toBeDefined();
+      expect(exif?.parentOffset).not.toBeUndefined();
+      expect(
+        decodeTiffEntryValue(
+          exif!.entries.find((entry) => entry.tag === 0x90_03)!,
+          addedGraph.value.byteOrder
+        )
+      ).toEqual({
+        ok: true,
+        value: {kind: 'ascii', text: '2025:01:02 03:04:05'},
+      });
+      const rootAfter = addedGraph.value.ifds.find(
+        (ifd) => ifd.role === 'ifd0'
+      )!;
+      expect(rootAfter.entries.some((entry) => entry.tag === 0x87_69)).toBe(
+        true
+      );
+      const emptyBuilt = buildTiff({
+        entries: [{tag: 0x01_0f, type: 2, valueBytes: ascii('ParentCamera')}],
+        children: [{tag: 0x87_69, ifd: {entries: []}}],
+      });
+      expect(emptyBuilt.ok).toBe(true);
+      if (!emptyBuilt.ok) {
+        return;
+      }
+      const emptyGraph = parseTiff(emptyBuilt.value);
+      expect(emptyGraph.ok).toBe(true);
+      if (emptyGraph.ok) {
+        const emptyRoot = emptyGraph.value.ifds.find(
+          (ifd) => ifd.role === 'ifd0'
+        )!;
+        const emptyExif = emptyGraph.value.ifds.find(
+          (ifd) => ifd.role === 'exif'
+        )!;
+        const removed = editTiffGraph(emptyGraph.value, [], {
+          removals: [
+            {
+              ifdOffset: emptyExif.offset,
+              parentIfdOffset: emptyRoot.offset,
+              pointerTag: 0x87_69,
+            },
+          ],
+        });
+        expect(removed.ok).toBe(true);
+        if (removed.ok) {
+          const afterRemove = parseTiff(removed.value);
+          expect(afterRemove.ok).toBe(true);
+          if (afterRemove.ok) {
+            expect(
+              afterRemove.value.ifds.some((ifd) => ifd.role === 'exif')
+            ).toBe(false);
+            expect(
+              afterRemove.value.ifds[0]!.entries.some(
+                (entry) => entry.tag === 0x87_69
+              )
+            ).toBe(false);
+          }
+        }
+      }
+    }
+    const bigEndian = buildTiff(
+      {
+        entries: [{tag: 0x01_0f, type: 2, valueBytes: ascii('Type Camera')}],
+      },
+      {byteOrder: 'big'}
+    );
+    expect(bigEndian.ok).toBe(true);
+    if (!bigEndian.ok) {
+      return;
+    }
+    const typeParsed = parseTiff(bigEndian.value);
+    expect(typeParsed.ok).toBe(true);
+    if (!typeParsed.ok) {
+      return;
+    }
+    const typeRoot = typeParsed.value.ifds[0]!;
+    const rejected = editTiffEntries(typeParsed.value, [
+      {
+        ifdOffset: typeRoot.offset,
+        tag: 0x01_0f,
+        type: 3,
+        valueBytes: numbers(3, [7], false),
+      },
+    ]);
+    expect(rejected).toMatchObject({
+      ok: false,
+      error: {code: 'TIFF_EDIT_INVALID'},
+    });
+    const changedType = editTiffEntries(typeParsed.value, [
+      {
+        ifdOffset: typeRoot.offset,
+        tag: 0x01_0f,
+        type: 3,
+        valueBytes: numbers(3, [7], false),
+        allowTypeChange: true,
+      },
+    ]);
+    expect(changedType.ok).toBe(true);
+    if (changedType.ok) {
+      const changedGraph = parseTiff(changedType.value);
+      expect(changedGraph.ok).toBe(true);
+      if (changedGraph.ok) {
+        const entry = changedGraph.value.ifds[0]!.entries.find(
+          (candidate) => candidate.tag === 0x01_0f
+        )!;
+        expect(entry.type).toBe(3);
+        expect(
+          decodeTiffEntryValue(entry, changedGraph.value.byteOrder)
+        ).toEqual({ok: true, value: {kind: 'integers', values: [7]}});
+      }
+    }
   });
 
   test('copies an unknown field type while editing another tag and blocks editing the opaque entry', () => {

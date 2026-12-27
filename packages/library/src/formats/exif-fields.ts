@@ -36,11 +36,11 @@ const TIFF_TYPE_NAMES: Readonly<Record<number, string>> = {
   13: 'IFD',
 };
 
-function hexTag(tag: number): string {
+export function hexTag(tag: number): string {
   return `0x${tag.toString(16).toUpperCase().padStart(4, '0')}`;
 }
 
-function ifdKind(ifd: TiffIfd): ExifIfdKind | 'other' {
+export function exifIfdKind(ifd: TiffIfd): ExifIfdKind | 'other' {
   if (ifd.role === 'ifd0') {
     return 'ifd0';
   }
@@ -62,13 +62,13 @@ function ifdKind(ifd: TiffIfd): ExifIfdKind | 'other' {
   return 'other';
 }
 
-interface IfdNames {
+export interface IfdNames {
   scope: string;
   keyName: string;
 }
 
 function baseIfdNames(ifd: TiffIfd): IfdNames {
-  const kind = ifdKind(ifd);
+  const kind = exifIfdKind(ifd);
   if (kind === 'ifd0') {
     return {scope: 'ifd0', keyName: 'IFD0'};
   }
@@ -93,7 +93,9 @@ function baseIfdNames(ifd: TiffIfd): IfdNames {
   return {scope: `ifd${ifd.chainIndex}`, keyName: `IFD${ifd.chainIndex}`};
 }
 
-function nameIfds(ifds: ReadonlyArray<TiffIfd>): Map<TiffIfd, IfdNames> {
+export function nameTiffIfds(
+  ifds: ReadonlyArray<TiffIfd>
+): Map<TiffIfd, IfdNames> {
   const names = new Map<TiffIfd, IfdNames>();
   const usedScopes = new Set<string>();
   const usedKeys = new Set<string>();
@@ -115,7 +117,7 @@ function nameIfds(ifds: ReadonlyArray<TiffIfd>): Map<TiffIfd, IfdNames> {
   return names;
 }
 
-function companionCandidateIfds(
+export function companionCandidateIfds(
   valueIfd: TiffIfd,
   valueKind: ExifIfdKind,
   companionKind: ExifIfdKind,
@@ -126,7 +128,7 @@ function companionCandidateIfds(
   }
   return graph.ifds.filter(
     (candidate) =>
-      ifdKind(candidate) === companionKind &&
+      exifIfdKind(candidate) === companionKind &&
       candidate.parentOffset === valueIfd.offset
   );
 }
@@ -155,15 +157,15 @@ function buildMappingIndex(): ExifMappingIndex {
 const MAPPING_INDEX = buildMappingIndex();
 
 function fieldIdForMapping(ifd: TiffIfd, tag: number): FieldId | undefined {
-  const kind = mappingIfdKind(ifd);
+  const kind = exifMappingIfdKind(ifd);
   if (kind === 'other') {
     return undefined;
   }
   return MAPPING_INDEX.byIfdTag.get(mappingKey(kind, tag));
 }
 
-function mappingIfdKind(ifd: TiffIfd): ExifIfdKind | 'other' {
-  const kind = ifdKind(ifd);
+export function exifMappingIfdKind(ifd: TiffIfd): ExifIfdKind | 'other' {
+  const kind = exifIfdKind(ifd);
   return kind === 'ifd1' ? 'ifd0' : kind;
 }
 
@@ -333,7 +335,7 @@ export interface ReadExifCarrierInput {
 
 export function readExifCarrier(input: ReadExifCarrierInput): void {
   const {draft, subject, carrierScope, graph} = input;
-  const ifdNames = nameIfds(graph.ifds);
+  const ifdNames = nameTiffIfds(graph.ifds);
   const decodedEntries = new Map<TiffEntry, DecodedEntry>();
   const entriesById = new Map<number, Map<number, Array<Entry>>>();
   for (const ifd of graph.ifds) {
@@ -386,7 +388,7 @@ export function readExifCarrier(input: ReadExifCarrierInput): void {
     );
     for (const mapping of valueMappings) {
       const ifds = graph.ifds.filter(
-        (ifd) => mappingIfdKind(ifd) === mapping.ifd
+        (ifd) => exifMappingIfdKind(ifd) === mapping.ifd
       );
       for (const ifd of ifds) {
         const ifdName = ifdNames.get(ifd)!;
@@ -498,7 +500,7 @@ export function findExifThumbnail(
   subject: string,
   scope: string
 ): ExifThumbnailResult {
-  const ifd1 = graph.ifds.find((ifd) => ifdKind(ifd) === 'ifd1');
+  const ifd1 = graph.ifds.find((ifd) => exifIfdKind(ifd) === 'ifd1');
   if (!ifd1) {
     return {diagnostics: []};
   }

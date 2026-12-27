@@ -11,7 +11,13 @@ export type {
   TiffBuildEntry,
   TiffBuildIfd,
 } from './exif-tiff-build.ts';
-export type {TiffEdit} from './exif-tiff-edit.ts';
+export type {
+  TiffEdit,
+  TiffEditOptions,
+  TiffIfdAddition,
+  TiffIfdAdditionEntry,
+  TiffIfdRemoval,
+} from './exif-tiff-edit.ts';
 export type {
   TiffByteOrder,
   TiffEntry,
@@ -36,7 +42,7 @@ export {
   encodeTiffResolution,
 } from './exif-tiff-companions.ts';
 export {buildTiff} from './exif-tiff-build.ts';
-export {editTiffEntries} from './exif-tiff-edit.ts';
+export {editTiffEntries, editTiffGraph} from './exif-tiff-edit.ts';
 export {parseTiff} from './exif-tiff-parse.ts';
 export {TIFF_POINTER_TAGS, TIFF_TYPE_SIZES} from './exif-tiff-types.ts';
 export {

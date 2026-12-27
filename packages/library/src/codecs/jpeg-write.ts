@@ -107,7 +107,6 @@ export function spliceJpeg(
   const removeIndexes = new Set<number>();
   const insertsByBefore = new Map<number, Array<NormalizedInsert>>();
   let insertCount = 0;
-  let addedBytes = 0;
   let outputLength = input.byteLength;
 
   for (const edit of edits) {
@@ -136,7 +135,6 @@ export function spliceJpeg(
         );
       }
       const newSize = marker.fillBytes + 3 + edit.payload.byteLength;
-      addedBytes += newSize;
       outputLength += newSize - (marker.end - marker.start);
       replaceByIndex.set(edit.index, edit.payload);
     } else if (edit.op === 'remove') {
@@ -204,13 +202,9 @@ export function spliceJpeg(
       });
       insertsByBefore.set(edit.beforeIndex, inserts);
       insertCount += 1;
-      addedBytes += newSize;
       outputLength += newSize;
     }
-    if (
-      !Number.isSafeInteger(addedBytes) ||
-      !Number.isSafeInteger(outputLength)
-    ) {
+    if (!Number.isSafeInteger(outputLength)) {
       return errorResult(
         'LIMIT_EXCEEDED',
         'JPEG splice byte counts overflow a safe integer.'
@@ -230,10 +224,11 @@ export function spliceJpeg(
       `JPEG output would be ${outputLength} bytes; maxOutputBytes is ${limits.maxOutputBytes}.`
     );
   }
-  if (addedBytes > limits.maxAddedMetadataBytes) {
+  const growth = Math.max(0, outputLength - input.byteLength);
+  if (growth > limits.maxAddedMetadataBytes) {
     return errorResult(
       'LIMIT_EXCEEDED',
-      `JPEG splice adds ${addedBytes} bytes; maxAddedMetadataBytes is ${limits.maxAddedMetadataBytes}.`
+      `JPEG splice adds ${growth} bytes; maxAddedMetadataBytes is ${limits.maxAddedMetadataBytes}.`
     );
   }
   const outputMarkerCount = markers.length - removeIndexes.size + insertCount;

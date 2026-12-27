@@ -641,6 +641,23 @@ describe('JPEG container parsing', () => {
       {...DEFAULT_LIMITS, maxPlanOperations: 1}
     );
     expectErrorCode(operationLimit, 'LIMIT_EXCEEDED', 'operation limit');
+    const longInput = buildBaseline({
+      beforeSof: [
+        segment(
+          JPEG_MARKER_APP1,
+          Uint8Array.from({length: 20}, (_, index) => index)
+        ),
+      ],
+    });
+    const longStructure = parseOk(longInput);
+    const app1Index = markerIndex(longStructure, JPEG_MARKER_APP1);
+    const replaced = replaceJpegSegment(
+      longInput,
+      app1Index,
+      Uint8Array.from({length: 21}, (_, index) => index),
+      {...DEFAULT_LIMITS, maxAddedMetadataBytes: 1}
+    );
+    expect(replaced.ok).toBe(true);
   });
 });
 

@@ -42,6 +42,68 @@ export function rationalToNumber(value: ExactRational): number {
   return value.numerator / value.denominator;
 }
 
+export function rationalFromNumber(value: number): ExactRational | null {
+  if (!Number.isFinite(value)) {
+    return null;
+  }
+  if (value === 0) {
+    return {numerator: 0, denominator: 1};
+  }
+  if (Number.isInteger(value)) {
+    return rational(value, 1);
+  }
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(
+    value.toString()
+  );
+  if (!match) {
+    return null;
+  }
+  const fraction = match[3] ?? '';
+  const exponent = Number(match[4] ?? 0) - fraction.length;
+  let numerator = BigInt(`${match[1]}${match[2]}${fraction}`);
+  let denominator = 1n;
+  if (exponent >= 0) {
+    numerator *= 10n ** BigInt(exponent);
+  } else {
+    denominator *= 10n ** BigInt(-exponent);
+  }
+  let left = numerator < 0n ? -numerator : numerator;
+  let right = denominator;
+  while (right !== 0n) {
+    const remainder = left % right;
+    left = right;
+    right = remainder;
+  }
+  const divisor = left === 0n ? 1n : left;
+  numerator /= divisor;
+  denominator /= divisor;
+  const numeratorNumber = Number(numerator);
+  const denominatorNumber = Number(denominator);
+  if (
+    !Number.isSafeInteger(numeratorNumber) ||
+    !Number.isSafeInteger(denominatorNumber)
+  ) {
+    return null;
+  }
+  return {numerator: numeratorNumber, denominator: denominatorNumber};
+}
+
+export function measureRationalValue(
+  value: MeasureValue
+): ExactRational | null {
+  if (value.exact) {
+    if (
+      !Number.isSafeInteger(value.exact.numerator) ||
+      !Number.isSafeInteger(value.exact.denominator) ||
+      value.exact.denominator === 0
+    ) {
+      return null;
+    }
+    return rational(value.exact.numerator, value.exact.denominator);
+  }
+  return rationalFromNumber(value.value);
+}
+
 export function multiplyRational(
   value: ExactRational,
   factor: ExactRational

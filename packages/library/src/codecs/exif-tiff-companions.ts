@@ -17,6 +17,7 @@ import {
 import {error, warning} from '../core/diagnostics.ts';
 import {
   measureFromRational,
+  measureRationalValue,
   rational,
   rationalToNumber,
   resolutionFromPixelsPerCentimeter,
@@ -27,7 +28,6 @@ import {
   formatExifDateTime,
   formatExifOffset,
   formatGpsDate,
-  formatGpsTime,
   parseExifDateTime,
   parseGpsDate,
   parseGpsTime,
@@ -481,62 +481,7 @@ export function decodeTiffResolution(
   );
 }
 
-function rationalFromFiniteNumber(value: number): ExactRational | null {
-  if (!Number.isFinite(value)) {
-    return null;
-  }
-  if (Number.isInteger(value)) {
-    return rational(value, 1);
-  }
-  const match = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(
-    value.toString()
-  );
-  if (!match) {
-    return null;
-  }
-  const fraction = match[3] ?? '';
-  const exponent = Number(match[4] ?? 0) - fraction.length;
-  let numerator = BigInt(`${match[1]}${match[2]}${fraction}`);
-  let denominator = 1n;
-  if (exponent >= 0) {
-    numerator *= 10n ** BigInt(exponent);
-  } else {
-    denominator *= 10n ** BigInt(-exponent);
-  }
-  let left = numerator < 0n ? -numerator : numerator;
-  let right = denominator;
-  while (right !== 0n) {
-    const remainder = left % right;
-    left = right;
-    right = remainder;
-  }
-  const divisor = left === 0n ? 1n : left;
-  numerator /= divisor;
-  denominator /= divisor;
-  const numeratorNumber = Number(numerator);
-  const denominatorNumber = Number(denominator);
-  if (
-    !Number.isSafeInteger(numeratorNumber) ||
-    !Number.isSafeInteger(denominatorNumber)
-  ) {
-    return null;
-  }
-  return {numerator: numeratorNumber, denominator: denominatorNumber};
-}
-
-function measureRational(value: MeasureValue): ExactRational | null {
-  if (value.exact) {
-    if (
-      !Number.isSafeInteger(value.exact.numerator) ||
-      !Number.isSafeInteger(value.exact.denominator) ||
-      value.exact.denominator === 0
-    ) {
-      return null;
-    }
-    return rational(value.exact.numerator, value.exact.denominator);
-  }
-  return rationalFromFiniteNumber(value.value);
-}
+const measureRational = measureRationalValue;
 
 export interface TiffDateBytes {
   date: Uint8Array;
@@ -612,6 +557,12 @@ export function encodeTiffGpsDate(value: TemporalValue): Result<Uint8Array> {
       'GPS date must contain only a calendar date.'
     );
   }
+  if (value.zone !== 'defined-utc' || value.utcOffsetMinutes !== 0) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'EXIF GPS date values are defined as UTC.'
+    );
+  }
   const text = formatGpsDate(value);
   return text === null
     ? errorResult(
@@ -621,11 +572,30 @@ export function encodeTiffGpsDate(value: TemporalValue): Result<Uint8Array> {
     : encodeTiffAscii(text);
 }
 
-export function encodeTiffGpsTime(value: TemporalValue): Result<Uint8Array> {
+export function encodeTiffGpsTime(
+  value: TemporalValue,
+  byteOrder: TiffByteOrder = 'little'
+): Result<Uint8Array> {
   if (!value.includesTime || value.includesDate) {
     return errorResult(
       'VALUE_NOT_REPRESENTABLE',
       'GPS time must contain only a time of day.'
+    );
+  }
+  if (value.zone !== 'defined-utc' || value.utcOffsetMinutes !== 0) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'EXIF GPS time values are defined as UTC.'
+    );
+  }
+  if (
+    value.hour === undefined ||
+    value.minute === undefined ||
+    value.second === undefined
+  ) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'GPS time requires hour, minute and second.'
     );
   }
   if (
@@ -637,13 +607,50 @@ export function encodeTiffGpsTime(value: TemporalValue): Result<Uint8Array> {
       'GPS time fraction must contain decimal digits.'
     );
   }
-  const text = formatGpsTime(value);
-  return text === null
-    ? errorResult(
-        'VALUE_NOT_REPRESENTABLE',
-        'GPS time requires hour, minute and second.'
-      )
-    : encodeTiffAscii(text);
+  if (
+    value.fractionalSecond !== undefined &&
+    value.fractionalSecond.endsWith('0')
+  ) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'GPS time RATIONAL seconds cannot preserve fractional trailing zeros.'
+    );
+  }
+  const digits = value.fractionalSecond?.length ?? 0;
+  const scale = 10n ** BigInt(digits);
+  const fraction = BigInt(value.fractionalSecond ?? '0');
+  const rawSecond = BigInt(value.second) * scale + fraction;
+  const secondNumber = Number(rawSecond);
+  const scaleNumber = Number(scale);
+  if (
+    !Number.isSafeInteger(secondNumber) ||
+    !Number.isSafeInteger(scaleNumber) ||
+    secondNumber < 0 ||
+    secondNumber >= 60 * scaleNumber ||
+    secondNumber > 0xff_ff_ff_ff ||
+    scaleNumber > 0xff_ff_ff_ff
+  ) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'GPS time rational seconds do not fit the EXIF RATIONAL field.'
+    );
+  }
+  const second = rational(secondNumber, scaleNumber);
+  if (second === null) {
+    return errorResult(
+      'VALUE_NOT_REPRESENTABLE',
+      'GPS time rational seconds are invalid.'
+    );
+  }
+  return encodeTiffRationals(
+    [
+      {numerator: value.hour, denominator: 1},
+      {numerator: value.minute, denominator: 1},
+      second,
+    ],
+    false,
+    byteOrder
+  );
 }
 
 export interface TiffCoordinateBytes {
