@@ -349,6 +349,27 @@ describe('EXIF/TIFF graph reader', () => {
     }
   });
 
+  test('assigns distinct chain indexes to SubIFD children under one pointer', () => {
+    const built = buildTiff({
+      entries: [{tag: 0x01_00, type: 4, valueBytes: numbers(4, [1])}],
+      children: [
+        {tag: 330, ifd: {entries: []}},
+        {tag: 330, ifd: {entries: []}},
+      ],
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const parsed = parseTiff(built.value);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const subIfds = parsed.value.ifds.filter((ifd) => ifd.role === 'subifd');
+    expect(subIfds.map((ifd) => ifd.chainIndex)).toEqual([0, 1]);
+  });
+
   test('builds deterministic compact graphs in either byte order', () => {
     for (const byteOrder of ['little', 'big'] as const) {
       const root: TiffBuildIfd = {

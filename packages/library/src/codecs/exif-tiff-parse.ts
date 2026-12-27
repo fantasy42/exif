@@ -334,7 +334,10 @@ export function parseTiff(
             )
           );
         } else {
-          for (const childOffset of childOffsets.value) {
+          for (const [
+            childPosition,
+            childOffset,
+          ] of childOffsets.value.entries()) {
             if (childOffset === 0) {
               continue;
             }
@@ -346,7 +349,7 @@ export function parseTiff(
             childQueue.push({
               offset: childOffset,
               role,
-              chainIndex: role === 'subifd' ? index : 0,
+              chainIndex: role === 'subifd' ? childPosition : 0,
               depth: pending.depth + 1,
               parentOffset: offset,
             });

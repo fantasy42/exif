@@ -142,6 +142,14 @@ function inspectFixture(id: string): Result<Inspection> {
   return inspectJpeg(fixtureBytes(id));
 }
 
+function tiffAscii(text: string): Uint8Array {
+  const encoded = encodeTiffAscii(text);
+  if (!encoded.ok) {
+    throw new Error(encoded.error.message);
+  }
+  return encoded.value;
+}
+
 function fieldView(inspection: Inspection, field: string) {
   return inspection.subjects[0]?.fields.find(
     (candidate) => candidate.field === field
@@ -397,6 +405,180 @@ describe('JPEG inspection', () => {
     expect(fieldView(inspected.value, 'camera.make')?.occurrences).toHaveLength(
       1
     );
+  });
+
+  test('keeps multiple SubIFDs with duplicate tags distinct', () => {
+    const tiff = buildTiff({
+      entries: [{tag: 0x01_0f, type: 2, valueBytes: tiffAscii('SubIFD Cam')}],
+      children: [
+        {
+          tag: 330,
+          ifd: {
+            entries: [
+              {tag: 0x01_0e, type: 2, valueBytes: tiffAscii('First child')},
+            ],
+          },
+        },
+        {
+          tag: 330,
+          ifd: {
+            entries: [
+              {tag: 0x01_0e, type: 2, valueBytes: tiffAscii('Second child')},
+            ],
+          },
+        },
+      ],
+    });
+    if (!tiff.ok) {
+      throw new Error(tiff.error.message);
+    }
+    const inspected = inspectJpeg(
+      jpegWithSegments([
+        {
+          marker: 0xe1,
+          payload: concat([new TextEncoder().encode('Exif\0\0'), tiff.value]),
+        },
+      ])
+    );
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const subIfdEntries = inspected.value.entries.filter((entry) =>
+      entry.key.startsWith('exif:SubIFD')
+    );
+    expect(subIfdEntries).toHaveLength(2);
+    expect(new Set(subIfdEntries.map((entry) => entry.id)).size).toBe(2);
+    expect(new Set(subIfdEntries.map((entry) => entry.scope)).size).toBe(2);
+    expect(new Set(subIfdEntries.map((entry) => entry.raw.data))).toEqual(
+      new Set(['First child', 'Second child'])
+    );
+    expect(fieldView(inspected.value, 'camera.make')?.occurrences).toHaveLength(
+      1
+    );
+  });
+
+  test('keeps multiple Exif and GPS IFDs with duplicate tags distinct', () => {
+    const dateTaken = [
+      {tag: 0x90_03, type: 2, valueBytes: tiffAscii('2024:01:02 03:04:05')},
+    ];
+    const tiff = buildTiff({
+      entries: [
+        {tag: 0x01_0f, type: 2, valueBytes: tiffAscii('Multi IFD Cam')},
+      ],
+      children: [
+        {tag: 0x87_69, ifd: {entries: dateTaken}},
+        {
+          tag: 0x88_25,
+          ifd: {
+            entries: [{tag: 0x00_01, type: 2, valueBytes: tiffAscii('N')}],
+          },
+        },
+      ],
+      next: {
+        entries: [],
+        children: [
+          {tag: 0x87_69, ifd: {entries: dateTaken}},
+          {
+            tag: 0x88_25,
+            ifd: {
+              entries: [{tag: 0x00_01, type: 2, valueBytes: tiffAscii('N')}],
+            },
+          },
+        ],
+      },
+    });
+    if (!tiff.ok) {
+      throw new Error(tiff.error.message);
+    }
+    const inspected = inspectJpeg(
+      jpegWithSegments([
+        {
+          marker: 0xe1,
+          payload: concat([new TextEncoder().encode('Exif\0\0'), tiff.value]),
+        },
+      ])
+    );
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const exifEntries = inspected.value.entries.filter((entry) =>
+      entry.key.startsWith('exif:ExifIFD')
+    );
+    expect(exifEntries).toHaveLength(2);
+    expect(new Set(exifEntries.map((entry) => entry.id)).size).toBe(2);
+    const gpsEntries = inspected.value.entries.filter((entry) =>
+      entry.key.startsWith('exif:GPS')
+    );
+    expect(gpsEntries).toHaveLength(2);
+    expect(new Set(gpsEntries.map((entry) => entry.id)).size).toBe(2);
+    const dateViews = fieldView(inspected.value, 'date.taken')?.occurrences;
+    expect(dateViews).toHaveLength(2);
+    expect(new Set(dateViews?.map((occurrence) => occurrence.id)).size).toBe(2);
+    expect(fieldView(inspected.value, 'camera.make')?.occurrences).toHaveLength(
+      1
+    );
+  });
+
+  test('does not apply an EXIF date offset from another IFD block', () => {
+    const tiff = buildTiff({
+      entries: [
+        {
+          tag: 0x01_32,
+          type: 2,
+          valueBytes: tiffAscii('2024:01:02 03:04:05'),
+        },
+      ],
+      next: {
+        entries: [],
+        children: [
+          {
+            tag: 0x87_69,
+            ifd: {
+              entries: [
+                {tag: 0x90_10, type: 2, valueBytes: tiffAscii('+05:00')},
+                {tag: 0x92_90, type: 2, valueBytes: tiffAscii('123')},
+              ],
+            },
+          },
+        ],
+      },
+    });
+    if (!tiff.ok) {
+      throw new Error(tiff.error.message);
+    }
+    const inspected = inspectJpeg(
+      jpegWithSegments([
+        {
+          marker: 0xe1,
+          payload: concat([new TextEncoder().encode('Exif\0\0'), tiff.value]),
+        },
+      ])
+    );
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const modified = fieldView(inspected.value, 'date.modified')
+      ?.occurrences[0];
+    expect(modified?.state).toBe('incomplete');
+    expect(modified?.entries).toHaveLength(1);
+    expect(modified?.value).toMatchObject({
+      kind: 'temporal',
+      zone: 'floating',
+      utcOffsetMinutes: null,
+      precision: 'second',
+    });
+    expect(modified?.value?.kind).toBe('temporal');
+    if (modified?.value?.kind === 'temporal') {
+      expect(modified.value.fractionalSecond).toBeUndefined();
+    }
+    expect(
+      inspected.value.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'EXIF_OFFSET_MISSING'
+      )
+    ).toBe(true);
   });
 
   test('decodes standard rational GPS time and keeps missing-offset state honest', () => {

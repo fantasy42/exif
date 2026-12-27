@@ -62,38 +62,73 @@ function ifdKind(ifd: TiffIfd): ExifIfdKind | 'other' {
   return 'other';
 }
 
-function ifdScopeName(ifd: TiffIfd): string {
-  const kind = ifdKind(ifd);
-  if (kind === 'other') {
-    return `ifd${ifd.chainIndex}`;
-  }
-  if (kind === 'subifd') {
-    return `subifd${ifd.chainIndex}`;
-  }
-  return kind;
+interface IfdNames {
+  scope: string;
+  keyName: string;
 }
 
-function ifdKeyName(ifd: TiffIfd): string {
+function baseIfdNames(ifd: TiffIfd): IfdNames {
   const kind = ifdKind(ifd);
   if (kind === 'ifd0') {
-    return 'IFD0';
+    return {scope: 'ifd0', keyName: 'IFD0'};
   }
   if (kind === 'ifd1') {
-    return 'IFD1';
+    return {scope: 'ifd1', keyName: 'IFD1'};
   }
   if (kind === 'exif') {
-    return 'ExifIFD';
+    return {scope: 'exif', keyName: 'ExifIFD'};
   }
   if (kind === 'gps') {
-    return 'GPS';
+    return {scope: 'gps', keyName: 'GPS'};
   }
   if (kind === 'interop') {
-    return 'InteropIFD';
+    return {scope: 'interop', keyName: 'InteropIFD'};
   }
   if (kind === 'subifd') {
-    return `SubIFD${ifd.chainIndex}`;
+    return {
+      scope: `subifd${ifd.chainIndex}`,
+      keyName: `SubIFD${ifd.chainIndex}`,
+    };
   }
-  return `IFD${ifd.chainIndex}`;
+  return {scope: `ifd${ifd.chainIndex}`, keyName: `IFD${ifd.chainIndex}`};
+}
+
+function nameIfds(ifds: ReadonlyArray<TiffIfd>): Map<TiffIfd, IfdNames> {
+  const names = new Map<TiffIfd, IfdNames>();
+  const usedScopes = new Set<string>();
+  const usedKeys = new Set<string>();
+  for (const ifd of ifds) {
+    const base = baseIfdNames(ifd);
+    let suffix = 1;
+    let name = base;
+    while (usedScopes.has(name.scope) || usedKeys.has(name.keyName)) {
+      suffix += 1;
+      name = {
+        scope: `${base.scope}-${suffix}`,
+        keyName: `${base.keyName}-${suffix}`,
+      };
+    }
+    usedScopes.add(name.scope);
+    usedKeys.add(name.keyName);
+    names.set(ifd, name);
+  }
+  return names;
+}
+
+function companionCandidateIfds(
+  valueIfd: TiffIfd,
+  valueKind: ExifIfdKind,
+  companionKind: ExifIfdKind,
+  graph: TiffGraph
+): Array<TiffIfd> {
+  if (companionKind === valueKind) {
+    return [valueIfd];
+  }
+  return graph.ifds.filter(
+    (candidate) =>
+      ifdKind(candidate) === companionKind &&
+      candidate.parentOffset === valueIfd.offset
+  );
 }
 
 interface ExifMappingIndex {
@@ -293,6 +328,7 @@ export interface ReadExifCarrierInput {
 
 export function readExifCarrier(input: ReadExifCarrierInput): void {
   const {draft, subject, carrierScope, graph} = input;
+  const ifdNames = nameIfds(graph.ifds);
   const decodedEntries = new Map<TiffEntry, DecodedEntry>();
   const entriesById = new Map<number, Map<number, Array<Entry>>>();
   const ifdsByKind = new Map<ExifIfdKind, Array<TiffIfd>>();
@@ -306,7 +342,8 @@ export function readExifCarrier(input: ReadExifCarrierInput): void {
         ifdsByKind.set(kind, [ifd]);
       }
     }
-    const ifdScope = `${carrierScope}/${ifdScopeName(ifd)}`;
+    const ifdName = ifdNames.get(ifd)!;
+    const ifdScope = `${carrierScope}/${ifdName.scope}`;
     const byTag = new Map<number, Array<Entry>>();
     entriesById.set(ifd.offset, byTag);
     for (const entry of ifd.entries) {
@@ -320,7 +357,7 @@ export function readExifCarrier(input: ReadExifCarrierInput): void {
         subject,
         scope: ifdScope,
         family: 'exif',
-        key: `exif:${ifdKeyName(ifd)}/${hexTag(entry.tag)}`,
+        key: `exif:${ifdName.keyName}/${hexTag(entry.tag)}`,
         part: `index:${entry.index}`,
         raw: decoded.raw,
         role: entryRole(ifd, entry),
@@ -358,49 +395,61 @@ export function readExifCarrier(input: ReadExifCarrierInput): void {
         continue;
       }
       for (const ifd of ifds) {
-        const ifdScope = `${carrierScope}/${ifdScopeName(ifd)}`;
+        const ifdName = ifdNames.get(ifd)!;
+        const ifdScope = `${carrierScope}/${ifdName.scope}`;
         const matchingEntries = ifd.entries.filter(
           (entry) => entry.tag === mapping.tag
         );
-        for (const valueEntry of matchingEntries) {
+        for (const [duplicateIndex, valueEntry] of matchingEntries.entries()) {
           const decodedValue = decodedEntries.get(valueEntry);
           if (!decodedValue) {
+            continue;
+          }
+          const valueBoard = entriesById.get(ifd.offset)?.get(mapping.tag)?.[
+            duplicateIndex
+          ];
+          if (!valueBoard) {
             continue;
           }
           const companionDecoded = new Map<number, DecodedEntry>();
           const companionEntryIds: Array<string> = [];
           for (const companionMapping of companionMappings(definition)) {
-            const companionIfds = ifdsByKind.get(companionMapping.ifd);
-            if (!companionIfds) {
+            const candidateIfds = companionCandidateIfds(
+              ifd,
+              mapping.ifd,
+              companionMapping.ifd,
+              graph
+            );
+            const matchingIfds = candidateIfds.filter((candidateIfd) =>
+              candidateIfd.entries.some(
+                (candidate) => candidate.tag === companionMapping.tag
+              )
+            );
+            if (matchingIfds.length === 0) {
               continue;
             }
-            for (const companionIfd of companionIfds) {
-              const companionEntry = companionIfd.entries.find(
-                (candidate) => candidate.tag === companionMapping.tag
+            if (matchingIfds.length > 1) {
+              valueBoard.diagnostics.push(
+                warning(
+                  'EXIF_COMPANION_AMBIGUOUS',
+                  `Companion tag ${hexTag(companionMapping.tag)} is present in more than one owning IFD.`,
+                  {subject, scope: ifdScope}
+                )
               );
-              if (!companionEntry) {
-                continue;
-              }
-              const decodedCompanion = decodedEntries.get(companionEntry);
-              const entryBoard = entriesById
-                .get(companionIfd.offset)
-                ?.get(companionEntry.tag)?.[
-                companionIfd.entries
-                  .filter((candidate) => candidate.tag === companionMapping.tag)
-                  .indexOf(companionEntry)
-              ];
-              if (decodedCompanion && entryBoard) {
-                companionDecoded.set(companionMapping.tag, decodedCompanion);
-                companionEntryIds.push(entryBoard.id);
-              }
-              break;
+              continue;
             }
-          }
-          const valueBoard = entriesById.get(ifd.offset)?.get(mapping.tag)?.[
-            matchingEntries.indexOf(valueEntry)
-          ];
-          if (!valueBoard) {
-            continue;
+            const companionIfd = matchingIfds[0]!;
+            const companionEntry = companionIfd.entries.find(
+              (candidate) => candidate.tag === companionMapping.tag
+            )!;
+            const decodedCompanion = decodedEntries.get(companionEntry);
+            const entryBoard = entriesById
+              .get(companionIfd.offset)
+              ?.get(companionMapping.tag)?.[0];
+            if (decodedCompanion && entryBoard) {
+              companionDecoded.set(companionMapping.tag, decodedCompanion);
+              companionEntryIds.push(entryBoard.id);
+            }
           }
           const decodedOccurrence = decodeDefinitionValue(
             definition,
@@ -417,7 +466,6 @@ export function readExifCarrier(input: ReadExifCarrierInput): void {
           }
           const readOnly = definition.id === 'technical.bitsPerChannel';
           const location = `${ifdScope}/${hexTag(mapping.tag)}`;
-          const duplicateIndex = matchingEntries.indexOf(valueEntry);
           draft.addOccurrence({
             subject,
             field: definition.id,
