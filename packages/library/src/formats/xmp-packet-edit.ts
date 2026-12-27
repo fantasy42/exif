@@ -92,25 +92,25 @@ export function appendPadding(
 export function parsePacket(
   raw: Uint8Array,
   limits: Limits
-): Result<{document: XmpDocument; paddingLength: number}> {
+): Result<{xmlDocument: XmpDocument; paddingLength: number}> {
   const trimmed = trimTrailingNuls(raw);
-  const document = parseXmp(trimmed, limits);
-  if (!document.ok) {
-    return document;
+  const xmlDocument = parseXmp(trimmed, limits);
+  if (!xmlDocument.ok) {
+    return xmlDocument;
   }
   return ok({
-    document: document.value,
+    xmlDocument: xmlDocument.value,
     paddingLength: raw.byteLength - trimmed.byteLength,
   });
 }
 
 export function matchOccurrenceEntry(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   subject: string,
   scope: string,
   entryId: string
 ): EntryMatch | undefined {
-  for (const [propertyIndex, property] of document.properties.entries()) {
+  for (const [propertyIndex, property] of xmlDocument.properties.entries()) {
     const key = `xmp:${property.name.namespaceUri}|${property.name.localName}`;
     const node = property.value;
     if (node.kind === 'alt' || node.kind === 'seq' || node.kind === 'bag') {
@@ -196,11 +196,11 @@ export function scalarLeaf(property: XmpProperty): XmpValueNode | undefined {
 }
 
 export function findProperty(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   namespaceUri: string,
   localName: string
 ): {property: XmpProperty; propertyIndex: number} | undefined {
-  const propertyIndex = document.properties.findIndex(
+  const propertyIndex = xmlDocument.properties.findIndex(
     (candidate) =>
       candidate.name.namespaceUri === namespaceUri &&
       candidate.name.localName === localName
@@ -208,16 +208,16 @@ export function findProperty(
   if (propertyIndex === -1) {
     return undefined;
   }
-  return {property: document.properties[propertyIndex]!, propertyIndex};
+  return {property: xmlDocument.properties[propertyIndex]!, propertyIndex};
 }
 
 export function choosePrefix(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   description: ReturnType<typeof xmpDescriptionFor>,
   namespaceUri: string
 ): string {
   const existing = xmpPrefixForNamespace(
-    document.xml,
+    xmlDocument.xml,
     description,
     namespaceUri
   );
@@ -227,7 +227,11 @@ export function choosePrefix(
   let candidate = CANONICAL_PREFIXES[namespaceUri] ?? 'ns';
   let suffix = 1;
   while (true) {
-    const bound = xmpNamespaceForPrefix(document.xml, description, candidate);
+    const bound = xmpNamespaceForPrefix(
+      xmlDocument.xml,
+      description,
+      candidate
+    );
     if (bound === undefined || bound === namespaceUri) {
       return candidate;
     }
@@ -236,12 +240,12 @@ export function choosePrefix(
   }
 }
 
-export function lastDescription(document: XmpDocument) {
-  const rdf = xmpRdfElement(document.xml);
+export function lastDescription(xmlDocument: XmpDocument) {
+  const rdf = xmpRdfElement(xmlDocument.xml);
   if (!rdf) {
     return undefined;
   }
-  const descriptions = document.xml.elements.filter(
+  const descriptions = xmlDocument.xml.elements.filter(
     (element) =>
       element.namespaceUri === RDF_NAMESPACE &&
       element.localName === 'Description'
@@ -368,20 +372,21 @@ function insertSimpleProperty(
   if (!parsed.ok) {
     return parsed;
   }
-  let document = parsed.value.document;
-  let description = lastDescription(document);
+  let xmlDocument = parsed.value.xmlDocument;
+  let description = lastDescription(xmlDocument);
   if (!description) {
     return errorResult(
       'XMP_EDIT_BLOCKED',
       'XMP packet has no rdf:Description to extend.'
     );
   }
-  const prefix = choosePrefix(document, description, namespaceUri);
+  const prefix = choosePrefix(xmlDocument, description, namespaceUri);
   if (
-    xmpPrefixForNamespace(document.xml, description, namespaceUri) === undefined
+    xmpPrefixForNamespace(xmlDocument.xml, description, namespaceUri) ===
+    undefined
   ) {
     const declared = addXmpNamespaceDeclaration(
-      document,
+      xmlDocument,
       description,
       prefix,
       namespaceUri,
@@ -394,8 +399,8 @@ function insertSimpleProperty(
     if (!reparsed.ok) {
       return reparsed;
     }
-    document = reparsed.value.document;
-    description = lastDescription(document);
+    xmlDocument = reparsed.value.xmlDocument;
+    description = lastDescription(xmlDocument);
     if (!description) {
       return errorResult('XMP_EDIT_BLOCKED', 'XMP description disappeared.');
     }
@@ -403,7 +408,7 @@ function insertSimpleProperty(
   const qname = qnameFor(prefix, localName);
   const propertyXml = `<${qname}>${escapeXmlText(text)}</${qname}>`;
   const inserted = insertXmpProperty(
-    document,
+    xmlDocument,
     description,
     propertyXml,
     {
@@ -431,7 +436,7 @@ export function setSimplePropertyText(
   if (!parsed.ok) {
     return parsed;
   }
-  const found = findProperty(parsed.value.document, namespaceUri, localName);
+  const found = findProperty(parsed.value.xmlDocument, namespaceUri, localName);
   if (!found) {
     return insertSimpleProperty(raw, namespaceUri, localName, text, limits);
   }
@@ -442,7 +447,7 @@ export function setSimplePropertyText(
       `XMP companion ${localName} is not a scalar value.`
     );
   }
-  const replaced = replaceXmpLeafText(parsed.value.document, leaf, text);
+  const replaced = replaceXmpLeafText(parsed.value.xmlDocument, leaf, text);
   if (!replaced.ok) {
     return replaced;
   }
@@ -459,12 +464,12 @@ export function removeCompanionIfPresent(
   if (!parsed.ok) {
     return parsed;
   }
-  const found = findProperty(parsed.value.document, namespaceUri, localName);
+  const found = findProperty(parsed.value.xmlDocument, namespaceUri, localName);
   if (!found) {
     return ok(raw);
   }
   const removed = removeXmpProperty(
-    parsed.value.document,
+    parsed.value.xmlDocument,
     found.property,
     found.propertyIndex,
     limits
@@ -487,9 +492,13 @@ export function mappingFor(
 }
 
 export function resolutionUnitOf(
-  document: XmpDocument
+  xmlDocument: XmpDocument
 ): 2 | 3 | 'invalid' | undefined {
-  const found = findProperty(document, XMP_NAMESPACES.tiff, 'ResolutionUnit');
+  const found = findProperty(
+    xmlDocument,
+    XMP_NAMESPACES.tiff,
+    'ResolutionUnit'
+  );
   if (!found) {
     return undefined;
   }

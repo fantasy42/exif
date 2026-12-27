@@ -742,6 +742,32 @@ export function inspectJpegScoped(
   scopePrefix: string,
   options?: InspectOptions
 ): Result<Inspection> {
+  return inspectJpegUnit(
+    input,
+    {
+      subjectId: 'root',
+      kind: 'root',
+      label: 'JPEG image',
+      depth: 0,
+      scopePrefix,
+    },
+    options
+  );
+}
+
+export interface JpegUnitInspectRequest {
+  subjectId: string;
+  kind: SubjectView['kind'];
+  label: string;
+  depth: number;
+  scopePrefix: string;
+}
+
+export function inspectJpegUnit(
+  input: Bytes,
+  request: JpegUnitInspectRequest,
+  options?: InspectOptions
+): Result<Inspection> {
   const resolved = resolveInspectOptions(options);
   if (!resolved.ok) {
     return resolved;
@@ -759,11 +785,11 @@ export function inspectJpegScoped(
     const inspected = inspectJpegInto(
       input,
       {
-        subjectId: 'root',
-        kind: 'root',
-        label: 'JPEG image',
-        depth: 0,
-        scopePrefix,
+        subjectId: request.subjectId,
+        kind: request.kind,
+        label: request.label,
+        depth: request.depth,
+        scopePrefix: request.scopePrefix,
       },
       draft,
       limits,

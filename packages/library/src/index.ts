@@ -18,8 +18,9 @@ import {
   planCleanWithAdapters,
   planEditWithAdapters,
 } from './core/api.ts';
+import {JPEG_ADAPTER} from './formats/jpeg-adapter.ts';
 
-const FORMAT_ADAPTERS: ReadonlyArray<FormatAdapter> = [];
+const FORMAT_ADAPTERS: ReadonlyArray<FormatAdapter> = [JPEG_ADAPTER];
 
 export async function inspect(
   input: Bytes,

@@ -82,7 +82,7 @@ function applyReplaceOrRemove(
   if (!parsed.ok) {
     return parsed;
   }
-  const document = parsed.value.document;
+  const xmlDocument = parsed.value.xmlDocument;
   const identity = context.targetIdentity;
   if (!identity) {
     return errorResult(
@@ -90,7 +90,7 @@ function applyReplaceOrRemove(
       'The XMP property no longer matches the inspected occurrence.'
     );
   }
-  const candidates = document.properties
+  const candidates = xmlDocument.properties
     .map((candidate, index) => ({candidate, index}))
     .filter(
       ({candidate}) =>
@@ -104,7 +104,7 @@ function applyReplaceOrRemove(
       'The XMP property no longer matches the inspected occurrence.'
     );
   }
-  const property = document.properties[chosen.index]!;
+  const property = xmlDocument.properties[chosen.index]!;
   const propertyIndex = chosen.index;
   const itemIndex = identity.itemIndex;
   const padding = parsed.value.paddingLength;
@@ -120,7 +120,7 @@ function applyReplaceOrRemove(
         );
       }
       const removedItem = removeXmpNodeElement(
-        document,
+        xmlDocument,
         property,
         propertyIndex,
         itemIndex,
@@ -133,7 +133,7 @@ function applyReplaceOrRemove(
       if (!reparsed.ok) {
         return reparsed;
       }
-      const remaining = reparsed.value.document;
+      const remaining = reparsed.value.xmlDocument;
       const propertyAfter = remaining.properties[propertyIndex];
       if (propertyAfter && (propertyAfter.value.children?.length ?? 0) === 0) {
         const removeProperty = removeXmpProperty(
@@ -151,7 +151,7 @@ function applyReplaceOrRemove(
       }
     } else {
       const removed = removeXmpProperty(
-        document,
+        xmlDocument,
         property,
         propertyIndex,
         limits
@@ -186,7 +186,7 @@ function applyReplaceOrRemove(
         return parsedAfter;
       }
       const sibling = findProperty(
-        parsedAfter.value.document,
+        parsedAfter.value.xmlDocument,
         XMP_NAMESPACES.tiff,
         other
       );
@@ -238,7 +238,7 @@ function applyReplaceOrRemove(
         'The requested language conflicts with this XMP language occurrence.'
       );
     }
-    const replaced = replaceXmpLeafText(document, leaf, value.text);
+    const replaced = replaceXmpLeafText(xmlDocument, leaf, value.text);
     if (!replaced.ok) {
       return replaced;
     }
@@ -287,9 +287,10 @@ function applyReplaceOrRemove(
         'XMP list property is not in element form.'
       );
     }
-    const description = xmpDescriptionFor(document.xml, element);
+    const description = xmpDescriptionFor(xmlDocument.xml, element);
     const rdfPrefix =
-      xmpPrefixForNamespace(document.xml, description, RDF_NAMESPACE) ?? 'rdf';
+      xmpPrefixForNamespace(xmlDocument.xml, description, RDF_NAMESPACE) ??
+      'rdf';
     const prefix = property.name.qname.includes(':')
       ? property.name.qname.slice(0, property.name.qname.indexOf(':'))
       : '';
@@ -302,7 +303,7 @@ function applyReplaceOrRemove(
       containerKind
     );
     const replaced = replaceXmpPropertyContent(
-      document,
+      xmlDocument,
       property,
       propertyIndex,
       built.innerXml,
@@ -332,9 +333,10 @@ function applyReplaceOrRemove(
         'XMP Flash property is not in element form.'
       );
     }
-    const description = xmpDescriptionFor(document.xml, element);
+    const description = xmpDescriptionFor(xmlDocument.xml, element);
     const rdfPrefix =
-      xmpPrefixForNamespace(document.xml, description, RDF_NAMESPACE) ?? 'rdf';
+      xmpPrefixForNamespace(xmlDocument.xml, description, RDF_NAMESPACE) ??
+      'rdf';
     const prefix = property.name.qname.includes(':')
       ? property.name.qname.slice(0, property.name.qname.indexOf(':'))
       : '';
@@ -357,7 +359,7 @@ function applyReplaceOrRemove(
       'seq'
     );
     const replaced = replaceXmpPropertyContent(
-      document,
+      xmlDocument,
       property,
       propertyIndex,
       built.innerXml,
@@ -385,13 +387,13 @@ function applyReplaceOrRemove(
       definition.id === 'technical.yResolution';
     let resolutionUnit: 2 | 3 = 2;
     if (isResolution) {
-      const unit = resolutionUnitOf(document);
+      const unit = resolutionUnitOf(xmlDocument);
       const otherLocalName =
         definition.id === 'technical.xResolution'
           ? 'YResolution'
           : 'XResolution';
       const sibling = findProperty(
-        document,
+        xmlDocument,
         XMP_NAMESPACES.tiff,
         otherLocalName
       );
@@ -433,7 +435,7 @@ function applyReplaceOrRemove(
         'XMP scalar property is not a single leaf.'
       );
     }
-    const replaced = replaceXmpLeafText(document, leaf, encoded.value.text);
+    const replaced = replaceXmpLeafText(xmlDocument, leaf, encoded.value.text);
     if (!replaced.ok) {
       return replaced;
     }
@@ -456,7 +458,7 @@ function applyReplaceOrRemove(
       current = withReference.value;
     }
     if (isResolution) {
-      const unit = resolutionUnitOf(document);
+      const unit = resolutionUnitOf(xmlDocument);
       if (unit === undefined || unit === 'invalid') {
         const withUnit = setSimplePropertyText(
           current,
@@ -502,7 +504,7 @@ export function writeXmpCarrier(
           continue;
         }
         const match = matchOccurrenceEntry(
-          original.value.document,
+          original.value.xmlDocument,
           occurrence.subject,
           input.scope,
           primaryEntry.id
@@ -511,10 +513,10 @@ export function writeXmpCarrier(
           continue;
         }
         const property =
-          original.value.document.properties[match.propertyIndex]!;
+          original.value.xmlDocument.properties[match.propertyIndex]!;
         let duplicateOrdinal = 0;
         for (let position = 0; position < match.propertyIndex; position += 1) {
-          const candidate = original.value.document.properties[position]!;
+          const candidate = original.value.xmlDocument.properties[position]!;
           if (
             candidate.name.namespaceUri === property.name.namespaceUri &&
             candidate.name.localName === property.name.localName

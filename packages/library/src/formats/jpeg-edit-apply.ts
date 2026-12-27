@@ -4,13 +4,14 @@ import type {
   Inspection,
   ItemRef,
   PlannedOperation,
+  ProofRef,
   RetainedItem,
   ResolvedPlanOptions,
   Result,
   TypedValue,
   WriteReport,
 } from '../core/model.ts';
-import type {EditRequest, Diagnostic} from '../core/model.ts';
+import type {Diagnostic, EditRequest, Effect} from '../core/model.ts';
 import type {ApplyDraft, PlanContext} from '../core/adapter.ts';
 import type {FieldDefinition, FieldId} from '../core/registry.ts';
 import type {IndexedOperation} from './jpeg-edit-compile.ts';
@@ -28,6 +29,7 @@ import {JPEG_MARKER_APP0, JPEG_MARKER_APP1} from '../codecs/jpeg-types.ts';
 import {PHOTOSHOP_APP13_HEADER} from '../codecs/iptc-photoshop.ts';
 import {
   JPEG_MARKER_APP2,
+  JPEG_MARKER_APP11,
   JPEG_MARKER_APP13,
   JPEG_MARKER_COM,
 } from '../codecs/jpeg-types.ts';
@@ -36,6 +38,11 @@ import {executeJpegUnitEdits} from './jpeg-edit-compile.ts';
 import {inspectJpegScoped} from './jpeg-inspect.ts';
 import {planJpegEditScoped} from './jpeg-edit-plan.ts';
 import {buildPreviewChildRequest} from './jpeg-edit-plan-support.ts';
+import {
+  MANIFEST_INVALIDATED,
+  removeJpegProofStoresFromBytes,
+} from './jpeg-proofs.ts';
+import {verifyJpegClean} from './jpeg-clean-verify.ts';
 import {MPF_HEADER} from './jpeg-mpf-carriers.ts';
 import {XMP_EXTENDED_HEADER, XMP_STANDARD_HEADER} from './jpeg-xmp-carriers.ts';
 import {JFXX_HEADER} from './jpeg-misc-carriers.ts';
@@ -185,6 +192,7 @@ export interface JpegApplyPlan {
   operations: ReadonlyArray<PlannedOperation>;
   plannedRemoved: ReadonlyArray<ItemRef>;
   plannedRetained: ReadonlyArray<RetainedItem>;
+  effects: ReadonlyArray<Effect>;
   diagnostics: ReadonlyArray<Diagnostic>;
 }
 
@@ -218,6 +226,14 @@ export function applyJpegEditScoped(
   }
   const previewReplacements = new Map<string, Uint8Array>();
   for (const slot of structure.value.previewSlots) {
+    const slotProofRemovals = plan.operations.filter(
+      (operation) =>
+        operation.op === 'remove' &&
+        operation.outcome === 'remove' &&
+        operation.proof !== undefined &&
+        operation.scope !== undefined &&
+        operation.scope.startsWith(`${slot.id}/`)
+    );
     const slotOperations = plan.operations.filter((operation) => {
       if (operation.outcome !== 'replace' && operation.outcome !== 'remove') {
         return false;
@@ -230,52 +246,78 @@ export function applyJpegEditScoped(
         occurrence !== undefined && occurrence.scope.startsWith(`${slot.id}/`)
       );
     });
-    if (slotOperations.length === 0 || plan.request === null) {
+    if (slotOperations.length === 0 && slotProofRemovals.length === 0) {
       continue;
     }
-    const childRequest = buildPreviewChildRequest(
-      plan.request,
-      slotOperations,
-      slot.id,
-      occurrences
-    );
-    if (childRequest.changes.length === 0) {
-      continue;
-    }
-    const childPlan = planJpegEditScoped(
-      slot.bytes,
-      childRequest,
-      plan.options,
-      context,
-      `${slot.id}/`
-    );
-    if (!childPlan.ok) {
-      return errorResult(childPlan.error.code, childPlan.error.message);
-    }
-    if (childPlan.value.blockers.length > 0) {
-      const blocker = childPlan.value.blockers[0];
-      return errorResult(
-        blocker?.code ?? 'OPERATION_UNSUPPORTED',
-        blocker?.message ?? 'The preview edit is blocked.'
+    let slotBytes = slot.bytes;
+    if (slotOperations.length > 0 && plan.request !== null) {
+      const childRequest = buildPreviewChildRequest(
+        plan.request,
+        slotOperations,
+        slot.id,
+        occurrences
       );
+      if (childRequest.changes.length === 0) {
+        slotBytes = slot.bytes;
+      } else {
+        const childPlan = planJpegEditScoped(
+          slot.bytes,
+          childRequest,
+          plan.options,
+          context,
+          `${slot.id}/`,
+          false
+        );
+        if (!childPlan.ok) {
+          return errorResult(childPlan.error.code, childPlan.error.message);
+        }
+        if (childPlan.value.blockers.length > 0) {
+          const blocker = childPlan.value.blockers[0];
+          return errorResult(
+            blocker?.code ?? 'OPERATION_UNSUPPORTED',
+            blocker?.message ?? 'The preview edit is blocked.'
+          );
+        }
+        const childApplied = applyJpegEditScoped(
+          slot.bytes,
+          {
+            request: childRequest,
+            options: plan.options,
+            operations: childPlan.value.operations,
+            plannedRemoved: childPlan.value.plannedRemoved,
+            plannedRetained: childPlan.value.plannedRetained,
+            effects: childPlan.value.effects,
+            diagnostics: childPlan.value.diagnostics,
+          },
+          context,
+          `${slot.id}/`
+        );
+        if (!childApplied.ok) {
+          return childApplied;
+        }
+        slotBytes = childApplied.value.output;
+      }
     }
-    const childApplied = applyJpegEditScoped(
-      slot.bytes,
-      {
-        request: childRequest,
-        options: plan.options,
-        operations: childPlan.value.operations,
-        plannedRemoved: childPlan.value.plannedRemoved,
-        plannedRetained: childPlan.value.plannedRetained,
-        diagnostics: childPlan.value.diagnostics,
-      },
-      context,
-      `${slot.id}/`
-    );
-    if (!childApplied.ok) {
-      return childApplied;
+    if (slotProofRemovals.length > 0) {
+      const scopes = new Set(
+        slotProofRemovals.flatMap((operation) =>
+          operation.scope === undefined ? [] : [operation.scope]
+        )
+      );
+      const removed = removeJpegProofStoresFromBytes(
+        slotBytes,
+        `${slot.id}/`,
+        scopes,
+        limits
+      );
+      if (!removed.ok) {
+        return removed;
+      }
+      slotBytes = removed.value;
+      previewReplacements.set(slot.id, slotBytes);
+    } else if (slotOperations.length > 0) {
+      previewReplacements.set(slot.id, slotBytes);
     }
-    previewReplacements.set(slot.id, childApplied.value.output);
   }
   const directWrites: Array<IndexedOperation> = [];
   plan.operations.forEach((operation, index) => {
@@ -292,6 +334,16 @@ export function applyJpegEditScoped(
         occurrence &&
         structure.value.previewSlots.some((slot) =>
           occurrence.scope.startsWith(`${slot.id}/`)
+        )
+      ) {
+        return;
+      }
+    }
+    if (operation.proof !== undefined) {
+      if (
+        operation.scope !== undefined &&
+        structure.value.previewSlots.some((slot) =>
+          operation.scope!.startsWith(`${slot.id}/`)
         )
       ) {
         return;
@@ -326,6 +378,35 @@ export function applyJpegEditScoped(
       'OUTPUT_INVALID',
       `Output does not re-inspect: ${afterInspection.error.message}`
     );
+  }
+  const invalidatedById = new Map<string, ProofRef>();
+  for (const effect of plan.effects) {
+    if (effect.code !== MANIFEST_INVALIDATED) {
+      continue;
+    }
+    for (const id of effect.targets ?? []) {
+      const proof = inspection.proofs.find((candidate) => candidate.id === id);
+      if (proof) {
+        invalidatedById.set(id, {
+          id: proof.id,
+          kind: proof.kind,
+          subject: proof.subject,
+          scope: proof.scope,
+        });
+        continue;
+      }
+      const entry = inspection.entries.find(
+        (candidate) => candidate.id === id && candidate.family === 'c2pa'
+      );
+      if (entry) {
+        invalidatedById.set(id, {
+          id: entry.id,
+          kind: 'c2pa-store',
+          subject: entry.subject,
+          scope: entry.scope,
+        });
+      }
+    }
   }
   const report: WriteReport = {
     applied: plan.operations.flatMap((operation) => {
@@ -371,7 +452,7 @@ export function applyJpegEditScoped(
       ),
     removed: plan.plannedRemoved.map((item) => ({...item})),
     retained: plan.plannedRetained.map((item) => ({...item})),
-    invalidated: [],
+    invalidated: [...invalidatedById.values()],
     diagnostics: [...plan.diagnostics],
   };
   return ok({output, report});
@@ -382,13 +463,19 @@ interface ProtectedMarker {
   payload: Uint8Array;
 }
 
-function isEditableLengthMarker(marker: {
-  marker: number;
-  hasLength: boolean;
-  payload: Uint8Array;
-}): boolean {
+function isEditableLengthMarker(
+  marker: {
+    marker: number;
+    hasLength: boolean;
+    payload: Uint8Array;
+  },
+  allowProofStores = false
+): boolean {
   if (!marker.hasLength) {
     return false;
+  }
+  if (marker.marker === JPEG_MARKER_APP11 && allowProofStores) {
+    return true;
   }
   if (marker.marker === JPEG_MARKER_APP0) {
     return startsWithBytes(marker.payload, JFXX_HEADER);
@@ -426,10 +513,11 @@ function protectedMarkers(
     marker: number;
     hasLength: boolean;
     payload: Uint8Array;
-  }>
+  }>,
+  allowProofStores = false
 ): Array<ProtectedMarker> {
   return markers.flatMap((marker) =>
-    isEditableLengthMarker(marker)
+    isEditableLengthMarker(marker, allowProofStores)
       ? []
       : [
           {
@@ -448,6 +536,9 @@ export function verifyJpegEdit(
   plan: EditPlan,
   context: PlanContext
 ): Result<void> {
+  if (plan.kind === 'clean') {
+    return verifyJpegClean(input, output, plan, context);
+  }
   const beforeParsed = parseJpeg(input, context.limits);
   const afterParsed = parseJpeg(output, {
     ...context.limits,
@@ -465,8 +556,18 @@ export function verifyJpegEdit(
       `Input does not parse as JPEG: ${beforeParsed.error.message}`
     );
   }
-  const beforeProtected = protectedMarkers(beforeParsed.value.markers);
-  const afterProtected = protectedMarkers(afterParsed.value.markers);
+  const allowProofStores = plan.operations.some(
+    (operation) =>
+      operation.proof !== undefined && operation.outcome === 'remove'
+  );
+  const beforeProtected = protectedMarkers(
+    beforeParsed.value.markers,
+    allowProofStores
+  );
+  const afterProtected = protectedMarkers(
+    afterParsed.value.markers,
+    allowProofStores
+  );
   if (beforeProtected.length !== afterProtected.length) {
     return errorResult(
       'OUTPUT_INVALID',
@@ -583,6 +684,12 @@ export function verifyJpegEdit(
   }
   const changedFields = new Set<FieldId>();
   for (const operation of plan.operations) {
+    if (operation.proof !== undefined) {
+      continue;
+    }
+    if (operation.op === 'clean') {
+      continue;
+    }
     if (operation.field === undefined) {
       return errorResult('OUTPUT_INVALID', 'A planned operation has no field.');
     }
@@ -673,6 +780,22 @@ export function verifyJpegEdit(
         );
       }
     }
+  }
+  const removedProofCount = plan.operations.filter(
+    (operation) =>
+      operation.proof !== undefined && operation.outcome === 'remove'
+  ).length;
+  const beforeProofStores = beforeInspection.value.entries.filter(
+    (entry) => entry.family === 'c2pa' && entry.key === 'c2pa:store'
+  ).length;
+  const afterProofStores = afterInspection.value.entries.filter(
+    (entry) => entry.family === 'c2pa' && entry.key === 'c2pa:store'
+  ).length;
+  if (beforeProofStores - afterProofStores !== removedProofCount) {
+    return errorResult(
+      'OUTPUT_INVALID',
+      `Removed ${removedProofCount} proof store(s) but the C2PA store count changed by ${beforeProofStores - afterProofStores}.`
+    );
   }
   for (const [field, before] of beforeFields) {
     if (changedFields.has(field)) {

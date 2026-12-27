@@ -21,6 +21,7 @@ import {getFieldDefinition} from '../core/registry.ts';
 import {errorResult, ok} from '../core/result.ts';
 import {compileJpegExifEdits} from './jpeg-exif-compile.ts';
 import {buildNewExifTiff, isEmptyExifTiff} from './jpeg-exif-output.ts';
+import {collectJpegProofStores} from './jpeg-proofs.ts';
 import {XMP_STANDARD_HEADER} from './jpeg-xmp-carriers.ts';
 import {writeIptcCarrier} from './jpeg-iptc-write.ts';
 import {replaceTiffThumbnail} from './jpeg-tiff-thumbnail.ts';
@@ -91,8 +92,17 @@ export function executeJpegUnitEdits(
   const xmpOpsByScope = new Map<string, Array<IndexedOperation>>();
   const iptcOpsByScope = new Map<string, Array<IndexedOperation>>();
   const comOpsByScope = new Map<string, Array<IndexedOperation>>();
+  const proofOps: Array<IndexedOperation> = [];
   for (const indexed of operations) {
     const {operation} = indexed;
+    if (
+      operation.op === 'remove' &&
+      operation.proof !== undefined &&
+      operation.occurrence === undefined
+    ) {
+      proofOps.push(indexed);
+      continue;
+    }
     if (operation.outcome === 'add') {
       const field = operation.field;
       if (field === undefined || operation.scope === undefined) {
@@ -699,6 +709,34 @@ export function executeJpegUnitEdits(
       });
       if (!set.ok) {
         return set;
+      }
+    }
+  }
+
+  if (proofOps.length > 0) {
+    const stores = collectJpegProofStores(
+      structure.jpeg,
+      structure.scopePrefix,
+      limits
+    );
+    for (const indexed of proofOps) {
+      const {operation} = indexed;
+      const store = stores.find((entry) => entry.scope === operation.scope);
+      if (!store) {
+        operationErrors.set(
+          indexed.index,
+          error(
+            'TARGET_INVALID',
+            `Proof store ${operation.scope ?? ''} does not exist.`
+          )
+        );
+        continue;
+      }
+      for (const markerIndex of store.store.markerIndexes) {
+        const set = setMarkerEdit(markerEdits, markerIndex, {kind: 'remove'});
+        if (!set.ok) {
+          return set;
+        }
       }
     }
   }

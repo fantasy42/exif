@@ -159,7 +159,7 @@ export function parseXml(
   const diagnostics: Array<Diagnostic> = [];
   const elements: Array<XmlElement> = [];
   const stack: Array<MutableElement> = [];
-  const document: {
+  const xmlDocument: {
     root?: XmlElement;
     seenElement: boolean;
   } = {seenElement: false};
@@ -393,13 +393,13 @@ export function parseXml(
         );
       }
       if (stack.length === 0) {
-        if (document.seenElement) {
+        if (xmlDocument.seenElement) {
           return errorResult(
             'XML_INVALID',
             'An XML document must have exactly one root element.'
           );
         }
-        document.seenElement = true;
+        xmlDocument.seenElement = true;
       }
       if (stack.length + 1 > limits.maxXmlDepth) {
         return errorResult(
@@ -463,7 +463,7 @@ export function parseXml(
       if (parent) {
         parent.element.children.push(element);
       } else {
-        document.root = element;
+        xmlDocument.root = element;
       }
       elements.push(element);
       if (elements.length > limits.maxCollectionItems) {
@@ -488,7 +488,7 @@ export function parseXml(
     const open = stack.at(-1)!.element;
     return errorResult('XML_INVALID', `Element <${open.qname}> is not closed.`);
   }
-  if (!document.root) {
+  if (!xmlDocument.root) {
     return errorResult('XML_INVALID', 'The XML document has no root element.');
   }
   return ok({
@@ -496,7 +496,7 @@ export function parseXml(
     text,
     encoding: detected.info,
     stringToByte: buildXmlByteMap(text, detected.info),
-    root: document.root,
+    root: xmlDocument.root,
     elements,
     diagnostics,
     limits,
@@ -514,7 +514,7 @@ function decodeSegment(
 
 export function xmlTextContent(
   element: XmlElement,
-  document: XmlDocument
+  xmlDocument: XmlDocument
 ): Result<string> {
   const parts: Array<string> = [];
   const visit = (node: XmlElement): Result<void> => {
@@ -540,7 +540,7 @@ export function xmlTextContent(
       if (segment === undefined) {
         break;
       }
-      const decoded = decodeSegment(document.text, segment);
+      const decoded = decodeSegment(xmlDocument.text, segment);
       if (!decoded.ok) {
         return decoded;
       }
@@ -554,7 +554,7 @@ export function xmlTextContent(
 }
 
 export function replaceXmlStringRange(
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   start: number,
   end: number,
   replacement: string
@@ -564,26 +564,26 @@ export function replaceXmlStringRange(
     !Number.isInteger(end) ||
     start < 0 ||
     end < start ||
-    end > document.text.length
+    end > xmlDocument.text.length
   ) {
     return errorResult(
       'XML_RANGE_INVALID',
       'String range is outside the decoded XML text.'
     );
   }
-  const byteStart = document.stringToByte[start]!;
-  const byteEnd = document.stringToByte[end]!;
+  const byteStart = xmlDocument.stringToByte[start]!;
+  const byteEnd = xmlDocument.stringToByte[end]!;
   const encoded =
-    document.encoding.name === 'utf8'
+    xmlDocument.encoding.name === 'utf8'
       ? encodeUtf8(replacement)
-      : encodeUtf16(replacement, document.encoding.name === 'utf16le');
+      : encodeUtf16(replacement, xmlDocument.encoding.name === 'utf16le');
   const output = new Uint8Array(
-    document.source.length - (byteEnd - byteStart) + encoded.length
+    xmlDocument.source.length - (byteEnd - byteStart) + encoded.length
   );
-  output.set(document.source.subarray(0, byteStart), 0);
+  output.set(xmlDocument.source.subarray(0, byteStart), 0);
   output.set(encoded, byteStart);
-  output.set(document.source.subarray(byteEnd), byteStart + encoded.length);
-  const reparsed = parseXml(output, document.limits);
+  output.set(xmlDocument.source.subarray(byteEnd), byteStart + encoded.length);
+  const reparsed = parseXml(output, xmlDocument.limits);
   if (!reparsed.ok) {
     return errorResult(
       'XML_EDIT_VERIFY_FAILED',
@@ -591,7 +591,9 @@ export function replaceXmlStringRange(
     );
   }
   const expectedText =
-    document.text.slice(0, start) + replacement + document.text.slice(end);
+    xmlDocument.text.slice(0, start) +
+    replacement +
+    xmlDocument.text.slice(end);
   if (reparsed.value.text !== expectedText) {
     return errorResult(
       'XML_EDIT_VERIFY_FAILED',
@@ -599,8 +601,8 @@ export function replaceXmlStringRange(
     );
   }
   const originalTree = canonicalXmlElementOutsideRange(
-    document.root,
-    document,
+    xmlDocument.root,
+    xmlDocument,
     start,
     end
   );
@@ -632,7 +634,7 @@ export function replaceXmlStringRange(
 }
 
 export function spliceXmlStringRange(
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   start: number,
   end: number,
   replacement: string
@@ -642,24 +644,24 @@ export function spliceXmlStringRange(
     !Number.isInteger(end) ||
     start < 0 ||
     end < start ||
-    end > document.text.length
+    end > xmlDocument.text.length
   ) {
     return errorResult(
       'XML_RANGE_INVALID',
       'String range is outside the decoded XML text.'
     );
   }
-  const byteStart = document.stringToByte[start]!;
-  const byteEnd = document.stringToByte[end]!;
+  const byteStart = xmlDocument.stringToByte[start]!;
+  const byteEnd = xmlDocument.stringToByte[end]!;
   const encoded =
-    document.encoding.name === 'utf8'
+    xmlDocument.encoding.name === 'utf8'
       ? encodeUtf8(replacement)
-      : encodeUtf16(replacement, document.encoding.name === 'utf16le');
+      : encodeUtf16(replacement, xmlDocument.encoding.name === 'utf16le');
   const output = new Uint8Array(
-    document.source.length - (byteEnd - byteStart) + encoded.length
+    xmlDocument.source.length - (byteEnd - byteStart) + encoded.length
   );
-  output.set(document.source.subarray(0, byteStart), 0);
+  output.set(xmlDocument.source.subarray(0, byteStart), 0);
   output.set(encoded, byteStart);
-  output.set(document.source.subarray(byteEnd), byteStart + encoded.length);
+  output.set(xmlDocument.source.subarray(byteEnd), byteStart + encoded.length);
   return ok(output);
 }

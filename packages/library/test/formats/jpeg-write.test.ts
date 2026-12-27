@@ -1665,13 +1665,16 @@ describe('JPEG write selection, remaining copies and failures', () => {
     expect(applied.output).toEqual(input);
   });
 
-  test('blocks EXIF edits when a C2PA proof or MPF index would be invalidated', async () => {
+  test('plans C2PA invalidation and blocks EXIF edits after an MPF index', async () => {
     const proof = await planJpeg(C2PA, [
       {op: 'set', field: 'camera.make', value: 'Signed Edit'},
     ]);
-    expect(proof.applicable).toBe(false);
-    expect(proof.blockers.map((blocker) => blocker.code)).toContain(
-      'OPERATION_UNSUPPORTED'
+    expect(proof.applicable).toBe(true);
+    expect(proof.effects).toMatchObject([
+      {code: 'MANIFEST_INVALIDATED', requiresAcknowledgement: true},
+    ]);
+    expect(proof.plannedRemoved).toContainEqual(
+      expect.objectContaining({kind: 'c2pa-store'})
     );
     const mpfTiff = tiffBytes({entries: []});
     const exifTiff = tiffBytes({
@@ -1699,20 +1702,17 @@ describe('JPEG write selection, remaining copies and failures', () => {
     );
   });
 
-  test('keeps public entries unregistered while the internal adapter is not public', async () => {
+  test('exposes JPEG inspect, edit and clean through the public entries', async () => {
     const bytes = RICH;
-    await expect(inspect(bytes)).resolves.toMatchObject({
-      ok: false,
-      error: {code: 'UNSUPPORTED_FEATURE'},
-    });
+    await expect(inspect(bytes)).resolves.toMatchObject({ok: true});
     await expect(
       planEdit(bytes, {
         changes: [{op: 'set', field: 'camera.make', value: 'X'}],
       })
-    ).resolves.toMatchObject({ok: false, error: {code: 'UNSUPPORTED_FEATURE'}});
+    ).resolves.toMatchObject({ok: true, value: {applicable: true}});
     await expect(planClean(bytes)).resolves.toMatchObject({
-      ok: false,
-      error: {code: 'UNSUPPORTED_FEATURE'},
+      ok: true,
+      value: {applicable: true},
     });
   });
 

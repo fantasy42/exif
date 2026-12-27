@@ -131,7 +131,7 @@ function attributeNode(attributeValue: XmlAttribute): XmpValueNode {
 
 function parseFieldProperties(
   description: XmlElement,
-  document: XmlDocument
+  xmlDocument: XmlDocument
 ): Result<Array<XmpValueNode>> {
   const result: Array<XmpValueNode> = [];
   for (const attributeValue of description.attributes) {
@@ -148,7 +148,7 @@ function parseFieldProperties(
     if (child.namespaceUri === RDF_NAMESPACE) {
       continue;
     }
-    const parsed = parseValueNode(child, document);
+    const parsed = parseValueNode(child, xmlDocument);
     if (!parsed.ok) {
       return parsed;
     }
@@ -159,7 +159,7 @@ function parseFieldProperties(
 
 function parseValueNode(
   element: XmlElement,
-  document: XmlDocument
+  xmlDocument: XmlDocument
 ): Result<XmpValueNode> {
   const name = nameOf(element.namespaceUri, element.localName, element.qname);
   const lang = attribute(element, XML_NAMESPACE, 'lang')?.value;
@@ -182,13 +182,13 @@ function parseValueNode(
   const parseType = attribute(element, RDF_NAMESPACE, 'parseType')?.value;
   if (valueChild || descriptionChild || parseType === 'Resource') {
     const container = descriptionChild ?? element;
-    const fields = parseFieldProperties(container, document);
+    const fields = parseFieldProperties(container, xmlDocument);
     if (!fields.ok) {
       return fields;
     }
     const children: Array<XmpValueNode> = [];
     if (valueChild) {
-      const parsed = parseValueNode(valueChild, document);
+      const parsed = parseValueNode(valueChild, xmlDocument);
       if (!parsed.ok) {
         return parsed;
       }
@@ -211,7 +211,7 @@ function parseValueNode(
       if (container === element) {
         continue;
       }
-      const parsed = parseValueNode(child, document);
+      const parsed = parseValueNode(child, xmlDocument);
       if (!parsed.ok) {
         return parsed;
       }
@@ -253,7 +253,7 @@ function parseValueNode(
       if (!isRdf(li, 'li')) {
         continue;
       }
-      const parsed = parseValueNode(li, document);
+      const parsed = parseValueNode(li, xmlDocument);
       if (!parsed.ok) {
         return parsed;
       }
@@ -269,7 +269,7 @@ function parseValueNode(
   }
 
   if (element.children.length === 0) {
-    const text = xmlTextContent(element, document);
+    const text = xmlTextContent(element, xmlDocument);
     if (!text.ok) {
       return text;
     }
@@ -278,7 +278,7 @@ function parseValueNode(
 
   const children: Array<XmpValueNode> = [];
   for (const child of element.children) {
-    const parsed = parseValueNode(child, document);
+    const parsed = parseValueNode(child, xmlDocument);
     if (!parsed.ok) {
       return parsed;
     }
@@ -370,11 +370,11 @@ export function xmpValueLeaves(node: XmpValueNode): Array<XmpValueNode> {
 }
 
 export function getXmpProperty(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   namespaceUri: string,
   localName: string
 ): XmpProperty | undefined {
-  return document.properties.find(
+  return xmlDocument.properties.find(
     (property) =>
       property.name.namespaceUri === namespaceUri &&
       property.name.localName === localName
@@ -387,7 +387,7 @@ export function getXmpProperty(
  * mixed-content values fail rather than being round-tripped through a DOM.
  */
 export function replaceXmpLeafText(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   leaf: XmpValueNode,
   text: string
 ): Result<Uint8Array> {
@@ -401,7 +401,7 @@ export function replaceXmpLeafText(
     const attributeValue = leaf.source.attribute;
     const escaped = escapeXmlAttribute(text, attributeValue.quote);
     return replaceXmlStringRange(
-      document.xml,
+      xmlDocument.xml,
       attributeValue.valueStart,
       attributeValue.valueEnd,
       escaped
@@ -433,26 +433,26 @@ export function replaceXmpLeafText(
         );
       }
       return replaceXmlStringRange(
-        document.xml,
+        xmlDocument.xml,
         segment.start,
         segment.end,
         text
       );
     }
     return replaceXmlStringRange(
-      document.xml,
+      xmlDocument.xml,
       segment.start,
       segment.end,
       escapeXmlText(text)
     );
   }
   if (element.selfClosing) {
-    const rawStart = document.xml.text.slice(
+    const rawStart = xmlDocument.xml.text.slice(
       element.start,
       element.startTagEnd
     );
     return replaceXmlStringRange(
-      document.xml,
+      xmlDocument.xml,
       element.start,
       element.end,
       `${rawStart.slice(0, -2)}>${escapeXmlText(text)}</${element.qname}>`
@@ -468,7 +468,7 @@ export function replaceXmpLeafText(
     );
   }
   return replaceXmlStringRange(
-    document.xml,
+    xmlDocument.xml,
     element.contentStart,
     element.contentEnd,
     escapeXmlText(text)

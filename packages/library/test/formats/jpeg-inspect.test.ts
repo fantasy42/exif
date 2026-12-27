@@ -1046,24 +1046,26 @@ describe('JPEG inspection', () => {
     expect(c2paEntries[0]?.raw.bytes?.byteLength).toBeGreaterThan(100_000);
   });
 
-  test('keeps the public entry unregistered and inspection read-only', async () => {
+  test('exposes the registered JPEG inspection through the public entry', async () => {
     const bytes = fixtureBytes('jpeg-baseline-exif-rich');
     const digest = sha256Hex(bytes);
     const inspected = inspectJpeg(bytes);
     expect(inspected.ok).toBe(true);
     expect(sha256Hex(bytes)).toBe(digest);
-    await expect(inspect(bytes)).resolves.toMatchObject({
-      ok: false,
-      error: {code: 'UNSUPPORTED_FEATURE'},
-    });
-    await expect(planEdit(bytes, {changes: []})).resolves.toMatchObject({
-      ok: false,
-      error: {code: 'UNSUPPORTED_FEATURE'},
-    });
-    await expect(planClean(bytes)).resolves.toMatchObject({
-      ok: false,
-      error: {code: 'UNSUPPORTED_FEATURE'},
-    });
+    const publicInspection = await inspect(bytes);
+    expect(publicInspection.ok).toBe(true);
+    if (publicInspection.ok && inspected.ok) {
+      expect(publicInspection.value.format.id).toBe('jpeg');
+      expect(publicInspection.value.capabilities).toEqual(
+        inspected.value.capabilities
+      );
+      expect(publicInspection.value.entries).toEqual(inspected.value.entries);
+    }
+    expect(sha256Hex(bytes)).toBe(digest);
+    const edit = await planEdit(bytes, {changes: []});
+    expect(edit.ok).toBe(true);
+    const clean = await planClean(bytes);
+    expect(clean.ok).toBe(true);
   });
 
   test('propagates supported-variant rejection as a fatal result', () => {

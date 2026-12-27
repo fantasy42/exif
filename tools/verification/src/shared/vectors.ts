@@ -62,7 +62,10 @@ export interface VectorOutcome {
   result: JsonValue;
 }
 
-export const VECTOR_FIXTURE_IDS = ['jpeg-baseline-exif-rich'] as const;
+export const VECTOR_FIXTURE_IDS = [
+  'jpeg-baseline-exif-rich',
+  'jpeg-c2pa-ai-claim',
+] as const;
 
 export const PIXEL_FIXTURE_IDS = [
   'jpeg-baseline-plain',
@@ -190,7 +193,7 @@ export const VECTORS: Array<VectorCase> = [
       documentsKeys: ['applyPlan', 'inspect', 'planClean', 'planEdit'],
       allFunctions: true,
     },
-    async run(context) {
+    async run(context): Promise<JsonValue> {
       const entries = [
         context.entries.root,
         context.entries.images,
@@ -214,7 +217,7 @@ export const VECTORS: Array<VectorCase> = [
     id: 'inspect-unknown-format',
     description: 'inspect reports UNSUPPORTED_FEATURE for unknown bytes',
     expected: unsupportedResult(),
-    async run(context) {
+    async run(context): Promise<JsonValue> {
       return settle(() =>
         context.entries.root.inspect(new Uint8Array([0, 1, 2, 3]))
       );
@@ -231,7 +234,7 @@ export const VECTORS: Array<VectorCase> = [
         message: 'Limit "maxInputBytes" must be a positive safe integer.',
       },
     },
-    async run(context) {
+    async run(context): Promise<JsonValue> {
       return settle(() =>
         context.entries.root.inspect(new Uint8Array([0]), {
           limits: {maxInputBytes: 0},
@@ -250,7 +253,7 @@ export const VECTORS: Array<VectorCase> = [
         message: 'Input is 2 bytes; maxInputBytes is 1.',
       },
     },
-    async run(context) {
+    async run(context): Promise<JsonValue> {
       return settle(() =>
         context.entries.root.inspect(new Uint8Array([0, 1]), {
           limits: {maxInputBytes: 1},
@@ -269,7 +272,7 @@ export const VECTORS: Array<VectorCase> = [
         message: 'More than one change targets (root, camera.make).',
       },
     },
-    async run(context) {
+    async run(context): Promise<JsonValue> {
       return settle(() =>
         context.entries.root.planEdit(new Uint8Array([0, 1, 2, 3]), {
           changes: [
@@ -291,7 +294,7 @@ export const VECTORS: Array<VectorCase> = [
         message: 'Field "not.a.field" is not in the field registry.',
       },
     },
-    async run(context) {
+    async run(context): Promise<JsonValue> {
       return settle(() =>
         context.entries.root.planEdit(new Uint8Array([0, 1, 2, 3]), {
           changes: [{op: 'set', field: 'not.a.field', value: 'A'}],
@@ -310,7 +313,7 @@ export const VECTORS: Array<VectorCase> = [
         message: 'Limit "maxInputBytes" must be a positive safe integer.',
       },
     },
-    async run(context) {
+    async run(context): Promise<JsonValue> {
       return settle(() =>
         context.entries.root.planClean(new Uint8Array([0]), {
           limits: {maxInputBytes: 0},
@@ -319,18 +322,19 @@ export const VECTORS: Array<VectorCase> = [
     },
   },
   {
-    id: 'apply-plan-without-adapter',
+    id: 'apply-plan-fake-digest',
     description:
-      'applyPlan refuses a well-formed JPEG plan until a JPEG adapter is registered',
+      'applyPlan refuses a plan whose input digest does not match the bytes',
     expected: {
       ok: false,
       error: {
         code: 'PLAN_STALE',
         severity: 'error',
-        message: 'No registered adapter can apply a plan for format jpeg.',
+        message:
+          'The input bytes do not match the bytes this plan was made from.',
       },
     },
-    async run(context) {
+    async run(context): Promise<JsonValue> {
       const plan: EditPlan = {
         kind: 'edit',
         planVersion: 1,
@@ -358,22 +362,200 @@ export const VECTORS: Array<VectorCase> = [
     },
   },
   {
-    id: 'jpeg-currently-unsupported',
+    id: 'jpeg-public-inspect',
     description:
-      'no JPEG adapter is registered yet: inspect, planEdit and planClean refuse a JPEG',
+      'public inspect reports the registered JPEG format and capabilities',
     expected: {
-      inspect: unsupportedResult(),
-      planEdit: unsupportedResult(),
-      planClean: unsupportedResult(),
+      ok: true,
+      format: 'jpeg',
+      mimeType: 'image/jpeg',
+      variant: 'jpeg-1-baseline-8bit-huffman',
+      subjectCount: 1,
+      fieldCount: 40,
+      occurrenceCount: 44,
+      proofCount: 0,
+      capabilitiesEdit: true,
+      capabilitiesClean: true,
     },
-    async run(context) {
-      const input = fixture(context, 'jpeg-baseline-exif-rich');
+    async run(context): Promise<JsonValue> {
+      const result = await context.entries.root.inspect(
+        fixture(context, 'jpeg-baseline-exif-rich')
+      );
+      if (!result.ok) {
+        return {ok: false, error: result.error.code};
+      }
+      const fields = result.value.subjects[0]?.fields ?? [];
       return {
-        inspect: await settle(() => context.entries.root.inspect(input)),
-        planEdit: await settle(() =>
-          context.entries.root.planEdit(input, {changes: []})
+        ok: true,
+        format: result.value.format.id,
+        mimeType: result.value.format.mimeType,
+        variant: result.value.format.variant ?? null,
+        subjectCount: result.value.subjects.length,
+        fieldCount: fields.length,
+        occurrenceCount: fields.reduce(
+          (total, field) => total + field.occurrences.length,
+          0
         ),
-        planClean: await settle(() => context.entries.root.planClean(input)),
+        proofCount: result.value.proofs.length,
+        capabilitiesEdit: result.value.capabilities.operations.edit,
+        capabilitiesClean: result.value.capabilities.operations.clean,
+      };
+    },
+  },
+  {
+    id: 'jpeg-public-edit-apply',
+    description: 'public planEdit and applyPlan replace a JPEG field value',
+    expected: {
+      ok: true,
+      applicable: true,
+      applyOk: true,
+      outcome: 'replaced',
+      makeText: 'Vector Camera',
+    },
+    async run(context): Promise<JsonValue> {
+      const input = fixture(context, 'jpeg-baseline-exif-rich');
+      const plan = await context.entries.root.planEdit(input, {
+        changes: [{op: 'set', field: 'camera.make', value: 'Vector Camera'}],
+      });
+      if (!plan.ok) {
+        return {ok: false, error: plan.error.code};
+      }
+      const applied = await context.entries.root.applyPlan(input, plan.value);
+      if (!applied.ok) {
+        return {
+          ok: true,
+          applicable: plan.value.applicable,
+          applyOk: false,
+          error: applied.error.code,
+        };
+      }
+      const after = await context.entries.root.inspect(applied.value.output);
+      if (!after.ok) {
+        return {
+          ok: true,
+          applicable: plan.value.applicable,
+          applyOk: true,
+          error: after.error.code,
+        };
+      }
+      const make = after.value.subjects[0]?.fields.find(
+        (field) => field.field === 'camera.make'
+      );
+      return {
+        ok: true,
+        applicable: plan.value.applicable,
+        applyOk: true,
+        outcome: applied.value.report.applied[0]?.outcome ?? null,
+        makeText:
+          make?.occurrences[0]?.value?.kind === 'text'
+            ? make.occurrences[0].value.text
+            : null,
+      };
+    },
+  },
+  {
+    id: 'jpeg-public-clean',
+    description: 'public planClean and applyPlan remove JPEG metadata',
+    expected: {
+      ok: true,
+      applicable: true,
+      effects: [],
+      applyOk: true,
+      fieldIds: ['technical.bitsPerChannel', 'technical.orientation'],
+      resourceCount: 0,
+      proofCount: 0,
+    },
+    async run(context): Promise<JsonValue> {
+      const input = fixture(context, 'jpeg-baseline-exif-rich');
+      const plan = await context.entries.root.planClean(input);
+      if (!plan.ok) {
+        return {ok: false, error: plan.error.code};
+      }
+      const applied = await context.entries.root.applyPlan(input, plan.value);
+      if (!applied.ok) {
+        return {
+          ok: true,
+          applicable: plan.value.applicable,
+          effects: plan.value.effects.map((effect) => effect.code),
+          applyOk: false,
+          error: applied.error.code,
+        };
+      }
+      const after = await context.entries.root.inspect(applied.value.output);
+      if (!after.ok) {
+        return {
+          ok: true,
+          applicable: plan.value.applicable,
+          effects: plan.value.effects.map((effect) => effect.code),
+          applyOk: true,
+          error: after.error.code,
+        };
+      }
+      return {
+        ok: true,
+        applicable: plan.value.applicable,
+        effects: plan.value.effects.map((effect) => effect.code),
+        applyOk: true,
+        fieldIds: (after.value.subjects[0]?.fields ?? [])
+          .map((field) => field.field)
+          .sort(),
+        resourceCount: after.value.resources.length,
+        proofCount: after.value.proofs.length,
+      };
+    },
+  },
+  {
+    id: 'jpeg-proof-acknowledgement',
+    description:
+      'public edit of a signed JPEG requires invalidation acknowledgement and removes the store',
+    expected: {
+      ok: true,
+      applicable: true,
+      effectCodes: ['MANIFEST_INVALIDATED'],
+      missing: 'ACKNOWLEDGEMENT_REQUIRED',
+      applyOk: true,
+      proofsAfter: 0,
+    },
+    async run(context): Promise<JsonValue> {
+      const input = fixture(context, 'jpeg-c2pa-ai-claim');
+      const plan = await context.entries.root.planEdit(input, {
+        changes: [{op: 'set', field: 'camera.make', value: 'Vector Signed'}],
+      });
+      if (!plan.ok) {
+        return {ok: false, error: plan.error.code};
+      }
+      const missing = await context.entries.root.applyPlan(input, plan.value);
+      const applied = await context.entries.root.applyPlan(input, plan.value, {
+        acknowledged: ['MANIFEST_INVALIDATED'],
+      });
+      if (!applied.ok) {
+        return {
+          ok: true,
+          applicable: plan.value.applicable,
+          effectCodes: plan.value.effects.map((effect) => effect.code),
+          missing: missing.ok ? 'ok' : missing.error.code,
+          applyOk: false,
+          error: applied.error.code,
+        };
+      }
+      const after = await context.entries.root.inspect(applied.value.output);
+      if (!after.ok) {
+        return {
+          ok: true,
+          applicable: plan.value.applicable,
+          effectCodes: plan.value.effects.map((effect) => effect.code),
+          missing: missing.ok ? 'ok' : missing.error.code,
+          applyOk: true,
+          error: after.error.code,
+        };
+      }
+      return {
+        ok: true,
+        applicable: plan.value.applicable,
+        effectCodes: plan.value.effects.map((effect) => effect.code),
+        missing: missing.ok ? 'ok' : missing.error.code,
+        applyOk: true,
+        proofsAfter: after.value.proofs.length,
       };
     },
   },

@@ -40,7 +40,8 @@ Run from the repository root after `pnpm install`:
 - `pnpm --dir tools/verification run test` — run harness tests, including the
   ExifTool comparison of JPEG inspection fields in `test/inspection.test.ts` and
   the C2PA SDK agreement check in `test/c2pa.test.ts` over the single-manifest,
-  edit-chain and update-chain fixtures.
+  edit-chain and update-chain fixtures, and the clean/proof independent-reader
+  checks (pixels, ExifTool, C2PA SDK) in `test/clean.test.ts`.
 - `pnpm --dir tools/verification run fixtures:build` — regenerate the JPEG
   corpus with the pinned producers. Create the Python environment first under
   the gitignored `.temp/verification-venv` from

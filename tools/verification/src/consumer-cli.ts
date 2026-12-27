@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
@@ -41,6 +42,15 @@ function main(): void {
   run('vp', ['pack'], LIBRARY_DIRECTORY);
   const tempRoot = mkdtempSync(join(tmpdir(), 'exif-library-consumer-'));
   try {
+    const fixtureBase64 = readFileSync(
+      join(
+        LIBRARY_DIRECTORY,
+        'test',
+        'fixtures',
+        'files',
+        'jpeg-baseline-exif-rich.jpg'
+      )
+    ).toString('base64');
     const packDestination = join(tempRoot, 'pack');
     mkdirSync(packDestination);
     run(
@@ -103,6 +113,7 @@ function main(): void {
         "import * as images from 'library/images';",
         "import * as documents from 'library/documents';",
         "const expected = ['applyPlan', 'inspect', 'planClean', 'planEdit'];",
+        `const fixture = new Uint8Array(Buffer.from('${fixtureBase64}', 'base64'));`,
         'for (const [name, entry] of Object.entries({root, images, documents})) {',
         '  assert.deepStrictEqual(Object.keys(entry).sort(), expected, name);',
         '  for (const key of expected) assert.equal(typeof entry[key], "function", name + key);',
@@ -110,6 +121,25 @@ function main(): void {
         '  assert.equal(result.ok, false, name);',
         '  assert.equal(result.error.code, "UNSUPPORTED_FEATURE", name);',
         '  assert.equal(result.error.severity, "error", name);',
+        '  const inspected = await entry.inspect(fixture);',
+        '  assert.equal(inspected.ok, true, name + " jpeg inspect");',
+        '  assert.equal(inspected.value.format.id, "jpeg", name + " jpeg format");',
+        '  const planned = await entry.planEdit(fixture, {changes: [{op: "set", field: "camera.make", value: "Consumer Camera"}]});',
+        '  assert.equal(planned.ok, true, name + " jpeg plan");',
+        '  assert.equal(planned.value.applicable, true, name + " jpeg applicable");',
+        '  const applied = await entry.applyPlan(fixture, planned.value);',
+        '  assert.equal(applied.ok, true, name + " jpeg apply");',
+        '  const after = await entry.inspect(applied.value.output);',
+        '  assert.equal(after.ok, true, name + " jpeg re-inspect");',
+        '  const make = after.value.subjects[0].fields.find((field) => field.field === "camera.make");',
+        '  assert.equal(make.occurrences[0].value.text, "Consumer Camera", name + " jpeg value");',
+        '  const cleanedPlan = await entry.planClean(fixture);',
+        '  assert.equal(cleanedPlan.ok, true, name + " jpeg clean plan");',
+        '  const cleaned = await entry.applyPlan(fixture, cleanedPlan.value);',
+        '  assert.equal(cleaned.ok, true, name + " jpeg clean apply");',
+        String.raw`  const pdf = new Uint8Array(Buffer.from("%PDF-1.7\n"));`,
+        '  const pdfResult = await entry.inspect(pdf);',
+        '  assert.equal(pdfResult.ok, false, name + " no document capability");',
         '}',
       ].join('\n')
     );
@@ -121,6 +151,7 @@ function main(): void {
         "const images = require('library/images');",
         "const documents = require('library/documents');",
         "const expected = ['applyPlan', 'inspect', 'planClean', 'planEdit'];",
+        `const fixture = new Uint8Array(Buffer.from('${fixtureBase64}', 'base64'));`,
         '(async () => {',
         '  for (const [name, entry] of Object.entries({root, images, documents})) {',
         '    assert.deepStrictEqual(Object.keys(entry).sort(), expected, name);',
@@ -129,6 +160,22 @@ function main(): void {
         '    assert.equal(result.ok, false, name);',
         '    assert.equal(result.error.code, "UNSUPPORTED_FEATURE", name);',
         '    assert.equal(result.error.severity, "error", name);',
+        '    const inspected = await entry.inspect(fixture);',
+        '    assert.equal(inspected.ok, true, name + " jpeg inspect");',
+        '    assert.equal(inspected.value.format.id, "jpeg", name + " jpeg format");',
+        '    const planned = await entry.planEdit(fixture, {changes: [{op: "set", field: "camera.make", value: "Consumer Camera"}]});',
+        '    assert.equal(planned.ok, true, name + " jpeg plan");',
+        '    assert.equal(planned.value.applicable, true, name + " jpeg applicable");',
+        '    const applied = await entry.applyPlan(fixture, planned.value);',
+        '    assert.equal(applied.ok, true, name + " jpeg apply");',
+        '    const after = await entry.inspect(applied.value.output);',
+        '    assert.equal(after.ok, true, name + " jpeg re-inspect");',
+        '    const make = after.value.subjects[0].fields.find((field) => field.field === "camera.make");',
+        '    assert.equal(make.occurrences[0].value.text, "Consumer Camera", name + " jpeg value");',
+        '    const cleanedPlan = await entry.planClean(fixture);',
+        '    assert.equal(cleanedPlan.ok, true, name + " jpeg clean plan");',
+        '    const cleaned = await entry.applyPlan(fixture, cleanedPlan.value);',
+        '    assert.equal(cleaned.ok, true, name + " jpeg clean apply");',
         '  }',
         '})().catch((error) => {',
         '  console.error(error);',

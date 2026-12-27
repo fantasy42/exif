@@ -107,14 +107,14 @@ interface XmpReadContext {
   draft: ImageInspectionDraft;
   subject: string;
   carrierScope: string;
-  document: XmpDocument;
+  xmlDocument: XmpDocument;
   infos: Array<XmpEntryInfo>;
 }
 
 function buildEntryInfo(context: XmpReadContext): void {
-  const {draft, subject, carrierScope, document} = context;
+  const {draft, subject, carrierScope, xmlDocument} = context;
   context.infos = [];
-  document.properties.forEach((property, propertyIndex) => {
+  xmlDocument.properties.forEach((property, propertyIndex) => {
     const definition = fieldForXmp(
       property.name.namespaceUri,
       property.name.localName
@@ -187,7 +187,7 @@ export interface ReadXmpCarrierInput {
   draft: ImageInspectionDraft;
   subject: string;
   carrierScope: string;
-  document: XmpDocument;
+  xmlDocument: XmpDocument;
 }
 
 export function readXmpCarrier(input: ReadXmpCarrierInput): void {
@@ -195,7 +195,7 @@ export function readXmpCarrier(input: ReadXmpCarrierInput): void {
     draft: input.draft,
     subject: input.subject,
     carrierScope: input.carrierScope,
-    document: input.document,
+    xmlDocument: input.xmlDocument,
     infos: [],
   };
   buildEntryInfo(context);

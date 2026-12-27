@@ -39,9 +39,9 @@ export function canonicalXmpNode(node: XmpValueNode): CanonicalXmpNode {
 }
 
 export function canonicalXmpProperties(
-  document: XmpDocument
+  xmlDocument: XmpDocument
 ): Array<CanonicalXmpProperty> {
-  return document.properties.map((property) => ({
+  return xmlDocument.properties.map((property) => ({
     namespaceUri: property.name.namespaceUri,
     localName: property.name.localName,
     form: property.form,
@@ -96,10 +96,10 @@ function isInside(element: XmlElement, candidate: XmlElement): boolean {
 }
 
 export function xmpDescriptionFor(
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   element: XmlElement
 ): XmlElement | undefined {
-  return document.elements
+  return xmlDocument.elements
     .filter(
       (candidate) =>
         candidate.namespaceUri === RDF_NAMESPACE &&
@@ -109,30 +109,32 @@ export function xmpDescriptionFor(
     .sort((left, right) => right.depth - left.depth)[0];
 }
 
-export function xmpRdfElement(document: XmlDocument): XmlElement | undefined {
-  return document.elements.find(
+export function xmpRdfElement(
+  xmlDocument: XmlDocument
+): XmlElement | undefined {
+  return xmlDocument.elements.find(
     (element) =>
       element.namespaceUri === RDF_NAMESPACE && element.localName === 'RDF'
   );
 }
 
 export function xmpPrefixForNamespace(
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   element: XmlElement | undefined,
   namespaceUri: string
 ): string | undefined {
   if (namespaceUri === RDF_NAMESPACE) {
-    const rdf = xmpRdfElement(document);
+    const rdf = xmpRdfElement(xmlDocument);
     if (rdf) {
       const colon = rdf.qname.indexOf(':');
       return colon === -1 ? '' : rdf.qname.slice(0, colon);
     }
   }
   const scopes = element
-    ? document.elements
+    ? xmlDocument.elements
         .filter((candidate) => isInside(element, candidate))
         .sort((left, right) => right.depth - left.depth)
-    : [...document.elements].sort((left, right) => right.depth - left.depth);
+    : [...xmlDocument.elements].sort((left, right) => right.depth - left.depth);
   for (const scopeElement of scopes) {
     for (const attribute of scopeElement.attributes) {
       if (
@@ -153,15 +155,15 @@ export function xmpPrefixForNamespace(
 }
 
 export function xmpNamespaceForPrefix(
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   element: XmlElement | undefined,
   prefix: string
 ): string | undefined {
   const scopes = element
-    ? document.elements
+    ? xmlDocument.elements
         .filter((candidate) => isInside(element, candidate))
         .sort((left, right) => right.depth - left.depth)
-    : [...document.elements].sort((left, right) => right.depth - left.depth);
+    : [...xmlDocument.elements].sort((left, right) => right.depth - left.depth);
   for (const scopeElement of scopes) {
     for (const attribute of scopeElement.attributes) {
       if (prefix === '' && attribute.qname === 'xmlns') {
@@ -185,14 +187,14 @@ export function qnameFor(
 }
 
 function spliceAndVerify(
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   start: number,
   end: number,
   replacement: string,
   expected: ReadonlyArray<CanonicalXmpProperty>,
   limits: Limits
 ): Result<Uint8Array> {
-  const spliced = spliceXmlStringRange(document, start, end, replacement);
+  const spliced = spliceXmlStringRange(xmlDocument, start, end, replacement);
   if (!spliced.ok) {
     return spliced;
   }
@@ -204,7 +206,7 @@ function spliceAndVerify(
 }
 
 export function replaceXmpPropertyContent(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   property: XmpProperty,
   propertyIndex: number,
   innerXml: string,
@@ -218,7 +220,7 @@ export function replaceXmpPropertyContent(
       'Only element-form XMP properties can carry this value form.'
     );
   }
-  const expected = canonicalXmpProperties(document);
+  const expected = canonicalXmpProperties(xmlDocument);
   const target = expected[propertyIndex];
   if (!target) {
     return errorResult(
@@ -228,12 +230,12 @@ export function replaceXmpPropertyContent(
   }
   target.node = expectedNode;
   if (element.selfClosing) {
-    const open = document.xml.text.slice(
+    const open = xmlDocument.xml.text.slice(
       element.start,
       element.startTagEnd - 2
     );
     return spliceAndVerify(
-      document.xml,
+      xmlDocument.xml,
       element.start,
       element.end,
       `${open}>${innerXml}</${element.qname}>`,
@@ -242,7 +244,7 @@ export function replaceXmpPropertyContent(
     );
   }
   return spliceAndVerify(
-    document.xml,
+    xmlDocument.xml,
     element.contentStart,
     element.contentEnd,
     innerXml,
@@ -252,7 +254,7 @@ export function replaceXmpPropertyContent(
 }
 
 export function replaceXmpPropertyWithElement(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   property: XmpProperty,
   propertyIndex: number,
   elementXml: string,
@@ -266,7 +268,7 @@ export function replaceXmpPropertyWithElement(
       'XMP property is not in element form.'
     );
   }
-  const expected = canonicalXmpProperties(document);
+  const expected = canonicalXmpProperties(xmlDocument);
   const target = expected[propertyIndex];
   if (!target) {
     return errorResult(
@@ -276,7 +278,7 @@ export function replaceXmpPropertyWithElement(
   }
   target.node = expectedNode;
   return spliceAndVerify(
-    document.xml,
+    xmlDocument.xml,
     element.start,
     element.end,
     elementXml,
@@ -286,21 +288,21 @@ export function replaceXmpPropertyWithElement(
 }
 
 export function removeXmpProperty(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   property: XmpProperty,
   propertyIndex: number,
   limits: Limits
 ): Result<Uint8Array> {
-  const expected = canonicalXmpProperties(document);
+  const expected = canonicalXmpProperties(xmlDocument);
   expected.splice(propertyIndex, 1);
   const attribute = xmpPropertyAttribute(property);
   if (attribute) {
     let start = attribute.start;
-    if (start > 0 && /\s/u.test(document.xml.text[start - 1]!)) {
+    if (start > 0 && /\s/u.test(xmlDocument.xml.text[start - 1]!)) {
       start -= 1;
     }
     return spliceAndVerify(
-      document.xml,
+      xmlDocument.xml,
       start,
       attribute.end,
       '',
@@ -313,7 +315,7 @@ export function removeXmpProperty(
     return errorResult('XMP_EDIT_BLOCKED', 'XMP property has no XML source.');
   }
   return spliceAndVerify(
-    document.xml,
+    xmlDocument.xml,
     element.start,
     element.end,
     '',
@@ -323,7 +325,7 @@ export function removeXmpProperty(
 }
 
 export function removeXmpNodeElement(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   property: XmpProperty,
   propertyIndex: number,
   nodeIndex: number,
@@ -337,14 +339,14 @@ export function removeXmpNodeElement(
       'XMP container item has no XML source element.'
     );
   }
-  const expected = canonicalXmpProperties(document);
+  const expected = canonicalXmpProperties(xmlDocument);
   const target = expected[propertyIndex];
   if (!target?.node.children?.[nodeIndex]) {
     return errorResult('XMP_EDIT_BLOCKED', 'XMP container item is missing.');
   }
   target.node.children.splice(nodeIndex, 1);
   return spliceAndVerify(
-    document.xml,
+    xmlDocument.xml,
     element.start,
     element.end,
     '',
@@ -354,36 +356,36 @@ export function removeXmpNodeElement(
 }
 
 function insertIntoElement(
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   element: XmlElement,
   xml: string
 ): Result<Uint8Array> {
   if (element.selfClosing) {
-    const open = document.text.slice(element.start, element.startTagEnd - 2);
+    const open = xmlDocument.text.slice(element.start, element.startTagEnd - 2);
     return spliceXmlStringRange(
-      document,
+      xmlDocument,
       element.start,
       element.end,
       `${open}>${xml}</${element.qname}>`
     );
   }
   return spliceXmlStringRange(
-    document,
+    xmlDocument,
     element.contentStart,
     element.contentEnd,
-    `${document.text.slice(element.contentStart, element.contentEnd)}${xml}`
+    `${xmlDocument.text.slice(element.contentStart, element.contentEnd)}${xml}`
   );
 }
 
 export function insertXmpProperty(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   description: XmlElement,
   propertyXml: string,
   expectedNode: CanonicalXmpNode,
   limits: Limits
 ): Result<Uint8Array> {
-  const original = canonicalXmpProperties(document);
-  const inserted = insertIntoElement(document.xml, description, propertyXml);
+  const original = canonicalXmpProperties(xmlDocument);
+  const inserted = insertIntoElement(xmlDocument.xml, description, propertyXml);
   if (!inserted.ok) {
     return inserted;
   }
@@ -422,19 +424,19 @@ export function insertXmpProperty(
 }
 
 export function addXmpNamespaceDeclaration(
-  document: XmpDocument,
+  xmlDocument: XmpDocument,
   description: XmlElement,
   prefix: string,
   namespaceUri: string,
   limits: Limits
 ): Result<Uint8Array> {
   if (prefix.length === 0) {
-    return ok(document.xml.source.slice());
+    return ok(xmlDocument.xml.source.slice());
   }
   const position = description.start + 1 + description.qname.length;
   const declaration = ` xmlns:${prefix}="${escapeXmlAttribute(namespaceUri, '"')}"`;
   const spliced = spliceXmlStringRange(
-    document.xml,
+    xmlDocument.xml,
     position,
     position,
     declaration
@@ -449,7 +451,7 @@ export function addXmpNamespaceDeclaration(
   if (
     !canonicalEqual(
       canonicalXmpProperties(parsed.value),
-      canonicalXmpProperties(document)
+      canonicalXmpProperties(xmlDocument)
     )
   ) {
     return errorResult(

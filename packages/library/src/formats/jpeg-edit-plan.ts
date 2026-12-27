@@ -1,10 +1,12 @@
-﻿import type {
+import type {
   Diagnostic,
   EditRequest,
   Effect,
+  Entry,
   ItemRef,
   Occurrence,
   PlannedOperation,
+  ProofInfo,
   ResolvedPlanOptions,
   Result,
 } from '../core/model.ts';
@@ -19,6 +21,11 @@ import {collectJpegEditStructure} from './jpeg-edit-structure.ts';
 import {executeJpegUnitEdits} from './jpeg-edit-compile.ts';
 import {inspectJpegScoped} from './jpeg-inspect.ts';
 import {applyJpegEditScoped} from './jpeg-edit-apply.ts';
+import {bytesEqual} from './jpeg-edit-support.ts';
+import {
+  MANIFEST_INVALIDATED,
+  removeJpegProofStoresFromBytes,
+} from './jpeg-proofs.ts';
 import {
   buildPreviewChildRequest,
   effectiveValue,
@@ -40,7 +47,8 @@ export function planJpegEditScoped(
   request: EditRequest,
   options: ResolvedPlanOptions,
   context: PlanContext,
-  scopePrefix: string
+  scopePrefix: string,
+  handleProofs = true
 ): Result<PlanDraft> {
   void context;
   const limits = options.limits;
@@ -79,15 +87,81 @@ export function planJpegEditScoped(
     structure.value.previewSlots.find((slot) =>
       occurrence.scope.startsWith(`${slot.id}/`)
     )?.id;
+  const slotForScope = (scope: string): string | undefined =>
+    structure.value.previewSlots.find((slot) => scope.startsWith(`${slot.id}/`))
+      ?.id;
+  interface ProofTarget {
+    id: string;
+    subject: string;
+    scope: string;
+    proof?: ProofInfo;
+    entry?: Entry;
+  }
+  const proofTargets: Array<ProofTarget> = handleProofs
+    ? [
+        ...inspection.proofs
+          .filter((proof) => proof.kind === 'c2pa-store')
+          .map((proof) => ({
+            id: proof.id,
+            subject: proof.subject,
+            scope: proof.scope,
+            proof,
+          })),
+        ...inspection.entries
+          .filter(
+            (entry) =>
+              entry.family === 'c2pa' &&
+              entry.key === 'c2pa:store' &&
+              !inspection.proofs.some(
+                (proof) =>
+                  proof.scope === entry.scope && proof.subject === entry.subject
+              )
+          )
+          .map((entry) => ({
+            id: entry.id,
+            subject: entry.subject,
+            scope: entry.scope,
+            entry,
+          })),
+      ]
+    : [];
+  const explicitProofRemovals: Array<{
+    changeIndex: number;
+    target: ProofTarget;
+  }> = [];
 
   request.changes.forEach((change, changeIndex) => {
     if (change.op === 'remove') {
-      blockers.push(
-        error(
-          'OPERATION_UNSUPPORTED',
-          'Proof removal is not implemented for JPEG in this build.'
-        )
+      const target = proofTargets.find(
+        (candidate) => candidate.id === change.target.id
       );
+      if (change.target.kind !== 'c2pa-store' || !target) {
+        blockers.push(
+          error(
+            'TARGET_INVALID',
+            `Proof "${change.target.id}" does not exist for this JPEG.`
+          )
+        );
+        return;
+      }
+      if (target.subject !== 'root') {
+        blockers.push(
+          error(
+            'OPERATION_UNSUPPORTED',
+            `Proof ${target.id} belongs to an embedded subject and cannot be removed directly.`
+          )
+        );
+        return;
+      }
+      operations.push({
+        change: changeIndex,
+        op: 'remove',
+        outcome: 'remove',
+        subject: target.subject,
+        proof: target.id,
+        scope: target.scope,
+      });
+      explicitProofRemovals.push({changeIndex, target});
       return;
     }
     const definition = getFieldDefinition(change.field);
@@ -297,35 +371,6 @@ export function planJpegEditScoped(
     }
   });
 
-  const hasWrites = operations.some(
-    (operation) =>
-      operation.outcome === 'add' ||
-      operation.outcome === 'replace' ||
-      operation.outcome === 'remove'
-  );
-  if (
-    hasWrites &&
-    (inspection.proofs.length > 0 ||
-      inspection.entries.some((entry) => entry.family === 'c2pa'))
-  ) {
-    blockers.push(
-      error(
-        'OPERATION_UNSUPPORTED',
-        'Proof invalidation and removal are not implemented for JPEG in this build.'
-      )
-    );
-    for (const operation of operations) {
-      if (
-        operation.outcome === 'add' ||
-        operation.outcome === 'replace' ||
-        operation.outcome === 'remove'
-      ) {
-        operation.outcome = 'blocked';
-        operation.reason = 'OPERATION_UNSUPPORTED';
-      }
-    }
-  }
-
   const childWrites = new Map<
     string,
     {plan: PlanDraft; input: Uint8Array; request: EditRequest}
@@ -360,7 +405,8 @@ export function planJpegEditScoped(
       childRequest,
       options,
       context,
-      `${slot.id}/`
+      `${slot.id}/`,
+      false
     );
     if (!childPlan.ok) {
       for (const operation of slotOperations) {
@@ -461,6 +507,7 @@ export function planJpegEditScoped(
         operations: child.plan.operations,
         plannedRemoved: child.plan.plannedRemoved,
         plannedRetained: child.plan.plannedRetained,
+        effects: child.plan.effects,
         diagnostics: child.plan.diagnostics,
       },
       {
@@ -492,35 +539,82 @@ export function planJpegEditScoped(
     previewReplacements.set(slotId, applied.value.output);
   }
 
-  const directWrites: Array<IndexedOperation> = [];
-  operations.forEach((operation, index) => {
-    if (
-      operation.outcome !== 'add' &&
-      operation.outcome !== 'replace' &&
-      operation.outcome !== 'remove'
-    ) {
-      return;
-    }
-    if (operation.occurrence !== undefined) {
-      const occurrence = occurrenceMap.get(operation.occurrence);
-      if (occurrence && slotForOccurrence(occurrence) !== undefined) {
+  const collectDirectWrites = (
+    includeProofs: boolean
+  ): Array<IndexedOperation> => {
+    const directWrites: Array<IndexedOperation> = [];
+    operations.forEach((operation, index) => {
+      if (
+        operation.outcome !== 'add' &&
+        operation.outcome !== 'replace' &&
+        operation.outcome !== 'remove'
+      ) {
         return;
       }
+      if (operation.occurrence !== undefined) {
+        const occurrence = occurrenceMap.get(operation.occurrence);
+        if (occurrence && slotForOccurrence(occurrence) !== undefined) {
+          return;
+        }
+      }
+      if (operation.proof !== undefined) {
+        if (!includeProofs) {
+          return;
+        }
+        if (slotForScope(operation.scope ?? '') !== undefined) {
+          return;
+        }
+      }
+      directWrites.push({index, operation});
+    });
+    return directWrites;
+  };
+  const pushBlocker = (diagnostic: Diagnostic): void => {
+    if (
+      !blockers.some(
+        (candidate) =>
+          candidate.code === diagnostic.code &&
+          candidate.message === diagnostic.message
+      )
+    ) {
+      blockers.push(diagnostic);
     }
-    directWrites.push({index, operation});
-  });
+  };
+  const applyOperationErrors = (errors: Map<number, Diagnostic>): void => {
+    for (const [opIndex, diagnostic] of errors) {
+      const operation = operations[opIndex];
+      if (!operation) {
+        continue;
+      }
+      if (operation.proof !== undefined) {
+        operation.outcome = 'blocked';
+        operation.reason = diagnostic.code;
+        pushBlocker({...diagnostic, severity: 'error'});
+        continue;
+      }
+      if (operation.op === 'delete' && operation.outcome === 'remove') {
+        operation.outcome = 'remaining';
+        operation.reason = diagnostic.code;
+      } else {
+        operation.outcome = 'blocked';
+        operation.reason = diagnostic.code;
+        pushBlocker({...diagnostic, severity: 'error'});
+      }
+    }
+  };
 
-  let output: Uint8Array | undefined;
-  if (directWrites.length > 0 || previewReplacements.size > 0) {
+  let fieldOutput: Uint8Array | undefined;
+  const initialDirectWrites = collectDirectWrites(false);
+  if (initialDirectWrites.length > 0 || previewReplacements.size > 0) {
     const executed = executeJpegUnitEdits({
       structure: structure.value,
       inspection,
-      operations: directWrites,
+      operations: initialDirectWrites,
       previewReplacements,
       limits,
     });
     if (!executed.ok) {
-      blockers.push(error(executed.error.code, executed.error.message));
+      pushBlocker(error(executed.error.code, executed.error.message));
       for (const operation of operations) {
         if (
           operation.outcome === 'add' ||
@@ -532,20 +626,204 @@ export function planJpegEditScoped(
         }
       }
     } else {
-      for (const [opIndex, diagnostic] of executed.value.operationErrors) {
-        const operation = operations[opIndex];
-        if (!operation) {
+      applyOperationErrors(executed.value.operationErrors);
+      fieldOutput = executed.value.output;
+    }
+  }
+
+  const proofEffects: Array<Effect> = [];
+  const proofRemovedItems: Array<ItemRef> = [];
+  if (handleProofs) {
+    const explicitById = new Map(
+      explicitProofRemovals.map((entry) => [entry.target.id, entry])
+    );
+    const previewExplicitSlots = new Set<string>();
+    for (const entry of explicitProofRemovals) {
+      const slotId = slotForScope(entry.target.scope);
+      if (slotId !== undefined) {
+        previewExplicitSlots.add(slotId);
+      }
+      proofRemovedItems.push({
+        id: entry.target.id,
+        kind: 'c2pa-store',
+        label: 'C2PA manifest store',
+        subject: entry.target.subject,
+        scope: entry.target.scope,
+        reason: 'removed by request',
+      });
+    }
+    const fieldChangedRoot =
+      fieldOutput !== undefined && !bytesEqual(fieldOutput, input);
+    const changedSlots = new Set<string>();
+    for (const slot of structure.value.previewSlots) {
+      const replacement = previewReplacements.get(slot.id);
+      if (replacement && !bytesEqual(replacement, slot.bytes)) {
+        changedSlots.add(slot.id);
+      }
+    }
+    const fieldWriteChanges = [
+      ...new Set(
+        operations.flatMap((operation) =>
+          operation.proof === undefined &&
+          operation.op !== 'remove' &&
+          (operation.outcome === 'add' ||
+            operation.outcome === 'replace' ||
+            operation.outcome === 'remove')
+            ? [operation.change]
+            : []
+        )
+      ),
+    ].sort((left, right) => left - right);
+    const slotChangeIndex = (slotId: string): number | undefined => {
+      for (const operation of operations) {
+        if (
+          operation.proof !== undefined ||
+          operation.op === 'remove' ||
+          operation.op === 'clean' ||
+          (operation.outcome !== 'add' &&
+            operation.outcome !== 'replace' &&
+            operation.outcome !== 'remove')
+        ) {
           continue;
         }
-        if (operation.op === 'delete' && operation.outcome === 'remove') {
-          operation.outcome = 'remaining';
-          operation.reason = diagnostic.code;
-        } else {
-          operation.outcome = 'blocked';
-          operation.reason = diagnostic.code;
-          blockers.push({...diagnostic, severity: 'error'});
+        if (operation.occurrence !== undefined) {
+          const occurrence = occurrenceMap.get(operation.occurrence);
+          if (occurrence && slotForOccurrence(occurrence) === slotId) {
+            return operation.change;
+          }
         }
       }
+      const explicit = explicitProofRemovals.find(
+        (entry) => slotForScope(entry.target.scope) === slotId
+      );
+      return explicit?.changeIndex;
+    };
+    const rootAffected = fieldChangedRoot || explicitProofRemovals.length > 0;
+    const invalidatedIds: Array<string> = [];
+    let invalidatedRemovedCount = 0;
+    let invalidatedKeptCount = 0;
+    for (const target of proofTargets) {
+      if (target.subject !== 'root') {
+        continue;
+      }
+      if (explicitById.has(target.id)) {
+        continue;
+      }
+      const slotId = slotForScope(target.scope);
+      const affected =
+        slotId === undefined
+          ? rootAffected
+          : changedSlots.has(slotId) || previewExplicitSlots.has(slotId);
+      if (!affected) {
+        continue;
+      }
+      invalidatedIds.push(target.id);
+      if (options.keepInvalidatedProofs || !fieldChangedRoot) {
+        invalidatedKeptCount += 1;
+        continue;
+      }
+      invalidatedRemovedCount += 1;
+      let causingChange =
+        slotId === undefined ? undefined : slotChangeIndex(slotId);
+      if (causingChange === undefined) {
+        causingChange =
+          fieldWriteChanges[0] ?? explicitProofRemovals[0]?.changeIndex ?? 0;
+      }
+      operations.push({
+        change: causingChange,
+        op: 'remove',
+        outcome: 'remove',
+        subject: target.subject,
+        proof: target.id,
+        scope: target.scope,
+        reason: MANIFEST_INVALIDATED,
+      });
+      proofRemovedItems.push({
+        id: target.id,
+        kind: 'c2pa-store',
+        label: 'C2PA manifest store',
+        subject: target.subject,
+        scope: target.scope,
+        reason: 'invalidated by this change',
+      });
+    }
+    if (invalidatedIds.length > 0) {
+      proofEffects.push({
+        code: MANIFEST_INVALIDATED,
+        message:
+          invalidatedRemovedCount === 0
+            ? `${invalidatedIds.length} C2PA manifest store${invalidatedIds.length === 1 ? '' : 's'} will be invalidated and kept unchanged.`
+            : invalidatedKeptCount === 0
+              ? `${invalidatedIds.length} C2PA manifest store${invalidatedIds.length === 1 ? '' : 's'} will be invalidated and removed.`
+              : `${invalidatedIds.length} C2PA manifest store${invalidatedIds.length === 1 ? '' : 's'} will be invalidated; ${invalidatedRemovedCount} removed and ${invalidatedKeptCount} kept unchanged.`,
+        requiresAcknowledgement: true,
+        targets: invalidatedIds,
+      });
+    }
+    for (const slot of structure.value.previewSlots) {
+      const scopes = new Set<string>();
+      for (const operation of operations) {
+        if (
+          operation.op === 'remove' &&
+          operation.outcome === 'remove' &&
+          operation.proof !== undefined &&
+          slotForScope(operation.scope ?? '') === slot.id &&
+          operation.scope !== undefined
+        ) {
+          scopes.add(operation.scope);
+        }
+      }
+      if (scopes.size === 0) {
+        continue;
+      }
+      const base = previewReplacements.get(slot.id) ?? slot.bytes;
+      const removed = removeJpegProofStoresFromBytes(
+        base,
+        `${slot.id}/`,
+        scopes,
+        limits
+      );
+      if (!removed.ok) {
+        pushBlocker(error(removed.error.code, removed.error.message));
+        for (const operation of operations) {
+          if (
+            operation.proof !== undefined &&
+            scopes.has(operation.scope ?? '')
+          ) {
+            operation.outcome = 'blocked';
+            operation.reason = removed.error.code;
+          }
+        }
+        continue;
+      }
+      previewReplacements.set(slot.id, removed.value);
+    }
+  }
+
+  const directWrites = collectDirectWrites(true);
+  let output: Uint8Array | undefined;
+  if (directWrites.length > 0 || previewReplacements.size > 0) {
+    const executed = executeJpegUnitEdits({
+      structure: structure.value,
+      inspection,
+      operations: directWrites,
+      previewReplacements,
+      limits,
+    });
+    if (!executed.ok) {
+      pushBlocker(error(executed.error.code, executed.error.message));
+      for (const operation of operations) {
+        if (
+          operation.outcome === 'add' ||
+          operation.outcome === 'replace' ||
+          operation.outcome === 'remove'
+        ) {
+          operation.outcome = 'blocked';
+          operation.reason = executed.error.code;
+        }
+      }
+    } else {
+      applyOperationErrors(executed.value.operationErrors);
       output = executed.value.output;
     }
   }
@@ -594,8 +872,9 @@ export function planJpegEditScoped(
       }
     }
   });
+  effects.push(...proofEffects);
 
-  const plannedRemoved: Array<ItemRef> = operations
+  const occurrenceRemoved: Array<ItemRef> = operations
     .filter(
       (operation) => operation.op === 'delete' && operation.outcome === 'remove'
     )
@@ -613,6 +892,10 @@ export function planJpegEditScoped(
             },
           ]
     );
+  const plannedRemoved: Array<ItemRef> = [
+    ...occurrenceRemoved,
+    ...proofRemovedItems,
+  ];
   void diagnostics;
   const projectedOutputBytes =
     output !== undefined && blockers.length === 0

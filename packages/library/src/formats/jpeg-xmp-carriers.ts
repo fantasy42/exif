@@ -67,7 +67,7 @@ export function processXmpPacket(
     draft: context.draft,
     subject: context.subject,
     carrierScope: scope,
-    document: parsed.value,
+    xmlDocument: parsed.value,
   });
 }
 
@@ -198,6 +198,6 @@ export function processXmpExtendedGroup(
     draft,
     subject,
     carrierScope: scope,
-    document: parsed.value,
+    xmlDocument: parsed.value,
   });
 }

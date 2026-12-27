@@ -2297,13 +2297,16 @@ describe('JPEG metadata homes generated from the registry', () => {
 });
 
 describe('JPEG write failure modes and public surface', () => {
-  test('blocks proof-bearing edits until proof lifecycle work', async () => {
+  test('plans C2PA invalidation for proof-bearing edits', async () => {
     const plan = await planJpeg(C2PA, [
       {op: 'set', field: 'copyright', value: 'Signed Edit'},
     ]);
-    expect(plan.applicable).toBe(false);
-    expect(plan.blockers.map((blocker) => blocker.code)).toContain(
-      'OPERATION_UNSUPPORTED'
+    expect(plan.applicable).toBe(true);
+    expect(plan.effects).toMatchObject([
+      {code: 'MANIFEST_INVALIDATED', requiresAcknowledgement: true},
+    ]);
+    expect(plan.plannedRemoved).toContainEqual(
+      expect.objectContaining({kind: 'c2pa-store'})
     );
   });
 
@@ -2355,19 +2358,20 @@ describe('JPEG write failure modes and public surface', () => {
     );
   });
 
-  test('keeps public entries unregistered', async () => {
-    await expect(inspect(COMPREHENSIVE)).resolves.toMatchObject({
-      ok: false,
-      error: {code: 'UNSUPPORTED_FEATURE'},
+  test('exposes JPEG inspect, edit and clean through the public entries', async () => {
+    const inspected = await inspect(COMPREHENSIVE);
+    expect(inspected).toMatchObject({ok: true});
+    const edit = await planEdit(COMPREHENSIVE, {
+      changes: [{op: 'set', field: 'camera.make', value: 'X'}],
     });
-    await expect(
-      planEdit(COMPREHENSIVE, {
-        changes: [{op: 'set', field: 'camera.make', value: 'X'}],
-      })
-    ).resolves.toMatchObject({ok: false, error: {code: 'UNSUPPORTED_FEATURE'}});
-    await expect(planClean(COMPREHENSIVE)).resolves.toMatchObject({
-      ok: false,
-      error: {code: 'UNSUPPORTED_FEATURE'},
+    expect(edit).toMatchObject({
+      ok: true,
+      value: {applicable: true},
+    });
+    const clean = await planClean(COMPREHENSIVE);
+    expect(clean).toMatchObject({
+      ok: true,
+      value: {applicable: true},
     });
   });
 });

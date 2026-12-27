@@ -46,14 +46,14 @@ export function applyXmpAdd(
       `Field ${operation.field} has no XMP add home.`
     );
   }
-  let document: XmpDocument | undefined;
+  let xmlDocument: XmpDocument | undefined;
   if (raw !== null) {
     const parsed = parsePacket(raw, limits);
     if (!parsed.ok) {
       return parsed;
     }
-    document = parsed.value.document;
-    if (findProperty(document, mapping.namespace, mapping.localName)) {
+    xmlDocument = parsed.value.xmlDocument;
+    if (findProperty(xmlDocument, mapping.namespace, mapping.localName)) {
       return errorResult(
         'XMP_EDIT_BLOCKED',
         `XMP property ${mapping.localName} already exists.`
@@ -66,7 +66,11 @@ export function applyXmpAdd(
     definition.id === 'technical.yResolution'
   ) {
     resolutionUnit =
-      document === undefined ? 2 : resolutionUnitOf(document) === 3 ? 3 : 2;
+      xmlDocument === undefined
+        ? 2
+        : resolutionUnitOf(xmlDocument) === 3
+          ? 3
+          : 2;
   }
   const encoded = encodeXmpFieldValue({
     definition,
@@ -91,7 +95,7 @@ export function applyXmpAdd(
       : mapping.localName === 'subject'
         ? 'bag'
         : 'seq';
-  if (raw === null || document === undefined) {
+  if (raw === null || xmlDocument === undefined) {
     const prefix =
       CANONICAL_PREFIXES[mapping.namespace] ??
       (mapping.namespace === XMP_NAMESPACES.dc
@@ -161,7 +165,7 @@ export function applyXmpAdd(
     return ok(builtPacket);
   }
   let working: Uint8Array;
-  let currentDocument = document;
+  let currentDocument = xmlDocument;
   let description = lastDescription(currentDocument);
   if (!description) {
     return errorResult(
@@ -195,7 +199,7 @@ export function applyXmpAdd(
     if (!reparsed.ok) {
       return reparsed;
     }
-    currentDocument = reparsed.value.document;
+    currentDocument = reparsed.value.xmlDocument;
     description = lastDescription(currentDocument);
     if (!description) {
       return errorResult('XMP_EDIT_BLOCKED', 'XMP description disappeared.');

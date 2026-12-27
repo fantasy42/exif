@@ -1,8 +1,9 @@
 import type {FormatAdapter} from '../core/adapter.ts';
 
-import {inspectJpeg} from './jpeg-inspect.ts';
+import {applyJpegClean, planJpegClean} from './jpeg-clean.ts';
 import {applyJpegEdit, verifyJpegEdit} from './jpeg-edit-apply.ts';
 import {planJpegEdit} from './jpeg-edit-plan.ts';
+import {inspectJpeg} from './jpeg-inspect.ts';
 
 export const JPEG_ADAPTER: FormatAdapter = {
   id: 'jpeg',
@@ -21,8 +22,13 @@ export const JPEG_ADAPTER: FormatAdapter = {
   planEdit(input, request, options, context) {
     return planJpegEdit(input, request, options, context);
   },
+  planClean(input, options, context) {
+    return planJpegClean(input, options, context);
+  },
   apply(input, plan, context) {
-    return applyJpegEdit(input, plan, context);
+    return plan.kind === 'clean'
+      ? applyJpegClean(input, plan, context)
+      : applyJpegEdit(input, plan, context);
   },
   verifyWrite(input, output, plan, context) {
     return verifyJpegEdit(input, output, plan, context);

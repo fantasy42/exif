@@ -30,7 +30,7 @@ function isNamespaceDeclaration(attribute: XmlAttribute): boolean {
 
 function attributeValueOutsideRange(
   attribute: XmlAttribute,
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   removedStart: number,
   removedEnd: number
 ): Result<string> {
@@ -40,14 +40,14 @@ function attributeValueOutsideRange(
     return ok(attribute.value);
   }
   const raw =
-    document.text.slice(attribute.valueStart, cutStart) +
-    document.text.slice(cutEnd, attribute.valueEnd);
+    xmlDocument.text.slice(attribute.valueStart, cutStart) +
+    xmlDocument.text.slice(cutEnd, attribute.valueEnd);
   return decodeXmlAttribute(raw);
 }
 
 function textValueOutsideRange(
   segment: XmlTextSegment,
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   removedStart: number,
   removedEnd: number
 ): Result<string> {
@@ -55,15 +55,15 @@ function textValueOutsideRange(
   const cutEnd = Math.min(removedEnd, segment.end);
   const raw =
     cutStart < cutEnd
-      ? document.text.slice(segment.start, cutStart) +
-        document.text.slice(cutEnd, segment.end)
-      : document.text.slice(segment.start, segment.end);
+      ? xmlDocument.text.slice(segment.start, cutStart) +
+        xmlDocument.text.slice(cutEnd, segment.end)
+      : xmlDocument.text.slice(segment.start, segment.end);
   return segment.kind === 'cdata' ? ok(raw) : decodeXmlText(raw);
 }
 
 function canonicalElement(
   element: XmlElement,
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   removedStart: number,
   removedEnd: number
 ): Result<XmlCanonicalElement> {
@@ -74,7 +74,7 @@ function canonicalElement(
     }
     const value = attributeValueOutsideRange(
       attribute,
-      document,
+      xmlDocument,
       removedStart,
       removedEnd
     );
@@ -111,7 +111,7 @@ function canonicalElement(
     ) {
       const canonicalChild = canonicalElement(
         child,
-        document,
+        xmlDocument,
         removedStart,
         removedEnd
       );
@@ -128,7 +128,7 @@ function canonicalElement(
     }
     const text = textValueOutsideRange(
       segment,
-      document,
+      xmlDocument,
       removedStart,
       removedEnd
     );
@@ -150,11 +150,11 @@ function canonicalElement(
 
 export function canonicalXmlElementOutsideRange(
   element: XmlElement,
-  document: XmlDocument,
+  xmlDocument: XmlDocument,
   removedStart: number,
   removedEnd: number
 ): Result<XmlCanonicalElement> {
-  return canonicalElement(element, document, removedStart, removedEnd);
+  return canonicalElement(element, xmlDocument, removedStart, removedEnd);
 }
 
 export function canonicalXmlEquals(
