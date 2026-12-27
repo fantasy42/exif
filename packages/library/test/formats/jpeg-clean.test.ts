@@ -12,11 +12,13 @@ import {
   JPEG_MARKER_APP1,
   JPEG_MARKER_APP13,
   JPEG_MARKER_APP2,
+  JPEG_MARKER_COM,
   JPEG_MARKER_SOS,
 } from '../../src/codecs/jpeg-types.ts';
 import {sha256Hex} from '../../src/core/sha256.ts';
 import {applyPlan, inspect, planClean} from '../../src/index.ts';
 import {startsWithBytes} from '../../src/formats/jpeg-carrier-types.ts';
+import {XMP_EXTENDED_HEADER} from '../../src/formats/jpeg-xmp-carriers.ts';
 import {FIXTURE_GENERATORS} from '../fixtures/generators.ts';
 import {buildSliceJpeg} from '../support/jpeg-slice.ts';
 
@@ -91,6 +93,31 @@ function mpfRecord(
   view.setUint32(4, length, true);
   view.setUint32(8, start, true);
   return record;
+}
+
+function extendedXmpChunk(
+  guid: string,
+  totalLength: number,
+  offset: number,
+  data: Uint8Array
+): Uint8Array {
+  const header = new Uint8Array([
+    ...encoder.encode(XMP_EXTENDED_HEADER),
+    ...encoder.encode(guid),
+  ]);
+  const lengths = new Uint8Array(8);
+  const view = new DataView(lengths.buffer);
+  view.setUint32(0, totalLength, false);
+  view.setUint32(4, offset, false);
+  return new Uint8Array([...header, ...lengths, ...data]);
+}
+
+function mpfEntryType(entry: {raw: {data: unknown}}): number | undefined {
+  const data = entry.raw.data;
+  if (data === null || typeof data !== 'object' || !('type' in data)) {
+    return undefined;
+  }
+  return typeof data.type === 'number' ? data.type : undefined;
 }
 
 function mpfPreviewOnlyFixture(): Uint8Array {
@@ -188,6 +215,80 @@ function mpfAuxiliaryTrailingFixture(): Uint8Array {
             valueBytes: new Uint8Array([
               ...mpfRecord(0x03_00_00, 0, 0),
               ...mpfRecord(0x05_00_00, auxiliary.byteLength, start),
+            ]),
+          },
+        ],
+      },
+      {byteOrder: 'little'}
+    );
+    if (!tiff.ok) {
+      throw new Error(tiff.error.message);
+    }
+    return new Uint8Array([...encoder.encode('MPF\u0000'), ...tiff.value]);
+  };
+  const parsed = parseJpeg(PLAIN);
+  if (!parsed.ok) {
+    throw new Error(parsed.error.message);
+  }
+  const sos = parsed.value.markers.findIndex(
+    (marker) => marker.marker === JPEG_MARKER_SOS
+  );
+  const firstPass = spliceJpeg(PLAIN, [
+    {
+      op: 'insert',
+      beforeIndex: sos,
+      marker: JPEG_MARKER_APP2,
+      payload: buildPayload(0),
+    },
+  ]);
+  if (!firstPass.ok) {
+    throw new Error(firstPass.error.message);
+  }
+  const firstParsed = parseJpeg(firstPass.value);
+  if (!firstParsed.ok) {
+    throw new Error(firstParsed.error.message);
+  }
+  const mpfMarkerIndex = firstParsed.value.markers.findIndex(
+    (marker) =>
+      marker.marker === JPEG_MARKER_APP2 &&
+      marker.hasLength &&
+      startsWithBytes(marker.payload, 'MPF\u0000')
+  );
+  const mpfMarker = firstParsed.value.markers[mpfMarkerIndex]!;
+  const start = firstPass.value.byteLength - (mpfMarker.payloadStart + 4);
+  const secondPass = spliceJpeg(firstPass.value, [
+    {op: 'replace', index: mpfMarkerIndex, payload: buildPayload(start)},
+  ]);
+  if (!secondPass.ok) {
+    throw new Error(secondPass.error.message);
+  }
+  const output = new Uint8Array(
+    secondPass.value.byteLength + auxiliary.byteLength
+  );
+  output.set(secondPass.value);
+  output.set(auxiliary, secondPass.value.byteLength);
+  return output;
+}
+
+function mpfInvalidPreviewFixture(): Uint8Array {
+  const auxiliary = buildSliceJpeg({make: 'MPF Aux Cam'});
+  const buildPayload = (start: number): Uint8Array => {
+    const tiff = buildTiff(
+      {
+        entries: [
+          {
+            tag: 0xb0_00,
+            type: 7,
+            valueBytes: encoder.encode('0100'),
+          },
+          {tag: 0xb0_01, type: 4, valueBytes: uint32Little(3)},
+          {
+            tag: 0xb0_02,
+            type: 7,
+            valueBytes: new Uint8Array([
+              ...mpfRecord(0x03_00_00, 0, 0),
+              ...mpfRecord(0x05_00_00, auxiliary.byteLength, start),
+              ...mpfRecord(0x01_00_01, 10, 999_999),
             ]),
           },
         ],
@@ -994,5 +1095,182 @@ describe('JPEG clean', () => {
       expect(after.value.resources).toEqual([]);
     }
     expect(scanBytes(output)).toEqual(scanBytes(PLAIN));
+  });
+
+  test('reports an extended XMP group that fails reassembly when clean removes it', async () => {
+    const parsed = parseJpeg(PLAIN);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const sos = parsed.value.markers.findIndex(
+      (marker) => marker.marker === JPEG_MARKER_SOS
+    );
+    const chunk = extendedXmpChunk(
+      '00112233445566778899AABBCCDDEEFF',
+      20,
+      0,
+      encoder.encode('0123456789')
+    );
+    const inserted = spliceJpeg(PLAIN, [
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_APP1,
+        payload: chunk,
+      },
+    ]);
+    expect(inserted.ok).toBe(true);
+    if (!inserted.ok) {
+      return;
+    }
+    const inspection = await inspect(inserted.value);
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) {
+      return;
+    }
+    const extendedEntry = inspection.value.entries.find(
+      (entry) => entry.key === 'xmp:extended'
+    );
+    expect(extendedEntry).toBeDefined();
+    expect(extendedEntry?.scope).toBe('jpeg:app1:xmp-extended:1');
+    const plan = await planClean(inserted.value);
+    expect(plan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!plan.ok) {
+      return;
+    }
+    expect(plan.value.plannedRemoved).toContainEqual(
+      expect.objectContaining({id: extendedEntry?.id, kind: 'xmp'})
+    );
+    const output = await applyPlanWithAcks(inserted.value, plan.value);
+    const after = await inspect(output);
+    expect(after.ok).toBe(true);
+    if (after.ok) {
+      expect(after.value.entries.some((entry) => entry.family === 'xmp')).toBe(
+        false
+      );
+    }
+  });
+
+  test('reports a malformed MPF preview record removed by clean', async () => {
+    const input = mpfInvalidPreviewFixture();
+    const inspection = await inspect(input);
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) {
+      return;
+    }
+    const mpfEntries = inspection.value.entries.filter(
+      (entry) => entry.key === 'container:MPF/MPEntry'
+    );
+    expect(mpfEntries).toHaveLength(3);
+    const invalidPreview = mpfEntries.find(
+      (entry) => mpfEntryType(entry) === 0x01_00_01
+    );
+    expect(invalidPreview).toBeDefined();
+    expect(
+      inspection.value.resources.filter(
+        (resource) => resource.kind === 'preview'
+      )
+    ).toEqual([]);
+    expect(
+      inspection.value.resources.filter(
+        (resource) => resource.kind === 'embedded-image'
+      )
+    ).toHaveLength(1);
+    const plan = await planClean(input);
+    expect(plan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!plan.ok) {
+      return;
+    }
+    expect(plan.value.effects).toEqual([]);
+    expect(plan.value.plannedRemoved).toContainEqual(
+      expect.objectContaining({
+        id: invalidPreview?.id,
+        kind: 'preview',
+      })
+    );
+    const output = await applyPlanWithAcks(input, plan.value);
+    const inspected = await inspect(output);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    expect(
+      inspected.value.entries.filter(
+        (entry) => entry.key === 'container:MPF/MPEntry'
+      )
+    ).toHaveLength(2);
+    expect(
+      inspected.value.entries.some(
+        (entry) => mpfEntryType(entry) === 0x01_00_01
+      )
+    ).toBe(false);
+    expect(
+      inspected.value.resources.filter(
+        (resource) => resource.kind === 'embedded-image'
+      )
+    ).toHaveLength(1);
+    expect(scanBytes(output)).toEqual(scanBytes(PLAIN));
+  });
+
+  test('reports every identical COM entry removed by clean', async () => {
+    const parsed = parseJpeg(PLAIN);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const sos = parsed.value.markers.findIndex(
+      (marker) => marker.marker === JPEG_MARKER_SOS
+    );
+    const comment = encoder.encode('SAME COMMENT');
+    const inserted = spliceJpeg(PLAIN, [
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_COM,
+        payload: comment,
+      },
+      {
+        op: 'insert',
+        beforeIndex: sos,
+        marker: JPEG_MARKER_COM,
+        payload: comment,
+      },
+    ]);
+    expect(inserted.ok).toBe(true);
+    if (!inserted.ok) {
+      return;
+    }
+    const inspection = await inspect(inserted.value);
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) {
+      return;
+    }
+    const comments = inspection.value.entries.filter(
+      (entry) => entry.key === 'container:COM'
+    );
+    expect(comments.map((entry) => entry.scope)).toEqual([
+      'jpeg:com:1',
+      'jpeg:com:2',
+    ]);
+    const plan = await planClean(inserted.value);
+    expect(plan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!plan.ok) {
+      return;
+    }
+    for (const entry of comments) {
+      expect(plan.value.plannedRemoved).toContainEqual(
+        expect.objectContaining({id: entry.id, kind: 'metadata'})
+      );
+    }
+    const output = await applyPlanWithAcks(inserted.value, plan.value);
+    expect(containsText(output, 'SAME COMMENT')).toBe(false);
+    const after = await inspect(output);
+    expect(after.ok).toBe(true);
+    if (after.ok) {
+      expect(
+        after.value.entries.some((entry) => entry.key === 'container:COM')
+      ).toBe(false);
+    }
   });
 });

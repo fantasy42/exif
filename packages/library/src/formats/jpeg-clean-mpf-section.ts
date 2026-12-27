@@ -3,6 +3,7 @@ import type {CleanSession} from './jpeg-clean-context.ts';
 
 import {JPEG_MARKER_APP2} from '../codecs/jpeg-types.ts';
 import {error} from '../core/diagnostics.ts';
+import {makeEntryId} from '../core/ids.ts';
 import {ok} from '../core/result.ts';
 import {mergeFacts} from './jpeg-clean-context.ts';
 import {readMpfRecords} from './jpeg-clean-mpf.ts';
@@ -58,6 +59,28 @@ export function cleanMpfCarriers(session: CleanSession): Result<void> {
       }
       const isPreview = (record.typeCode & 0x0f_00_00) === 0x01_00_00;
       if (isPreview) {
+        const previewId = `${carrier.scope}/preview/${record.index}`;
+        if (
+          !session.inspection.resources.some(
+            (resource) =>
+              resource.kind === 'preview' && resource.id === previewId
+          )
+        ) {
+          session.addRemoved({
+            id: makeEntryId(
+              session.subjectId,
+              carrier.scope,
+              'container',
+              'container:MPF/MPEntry',
+              `ifd:0:index:${carrier.entry.index}:record:${record.index}`
+            ),
+            kind: 'preview',
+            label: `MPF preview image ${record.index + 1}`,
+            subject: session.subjectId,
+            scope: carrier.scope,
+            reason: 'preview removed',
+          });
+        }
         if (
           record.absoluteStart >= 0 &&
           record.absoluteStart < structure.jpeg.trailingStart

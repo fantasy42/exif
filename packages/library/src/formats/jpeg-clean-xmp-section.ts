@@ -1,13 +1,14 @@
 import type {Result} from '../core/model.ts';
 import type {CleanSession} from './jpeg-clean-context.ts';
 import type {JpegXmpCarrierEdit} from './jpeg-edit-structure.ts';
+import type {ExtendedXmpChunkHeader} from './jpeg-xmp-carriers.ts';
 
 import {
   JPEG_MARKER_APP1,
   MAX_JPEG_SEGMENT_PAYLOAD,
 } from '../codecs/jpeg-types.ts';
 import {md5} from '../codecs/md5.ts';
-import {splitExtendedXmp} from '../codecs/xmp.ts';
+import {reassembleExtendedXmp, splitExtendedXmp} from '../codecs/xmp.ts';
 import {error} from '../core/diagnostics.ts';
 import {ok} from '../core/result.ts';
 import {
@@ -354,6 +355,54 @@ export function cleanXmpCarriers(session: CleanSession): Result<void> {
     if (!set.ok) {
       return set;
     }
+  }
+  const extendedGroups = new Map<string, Array<ExtendedXmpChunkHeader>>();
+  for (
+    let markerIndex = 0;
+    markerIndex < structure.jpeg.markers.length;
+    markerIndex += 1
+  ) {
+    const marker = structure.jpeg.markers[markerIndex]!;
+    if (
+      !marker.hasLength ||
+      marker.marker !== JPEG_MARKER_APP1 ||
+      !startsWithBytes(marker.payload, XMP_EXTENDED_HEADER)
+    ) {
+      continue;
+    }
+    const parsedChunk = parseExtendedXmpPayload(marker.payload);
+    if (!parsedChunk.ok) {
+      continue;
+    }
+    const existing = extendedGroups.get(parsedChunk.value.guid);
+    if (existing) {
+      existing.push(parsedChunk.value);
+    } else {
+      extendedGroups.set(parsedChunk.value.guid, [parsedChunk.value]);
+    }
+  }
+  let extendedGroupOrdinal = 0;
+  for (const chunks of extendedGroups.values()) {
+    extendedGroupOrdinal += 1;
+    const reassembled = reassembleExtendedXmp(chunks, limits);
+    if (reassembled.ok) {
+      continue;
+    }
+    const scope = `${session.unit.scopePrefix}jpeg:app1:xmp-extended:${extendedGroupOrdinal}`;
+    const entry = inspection.entries.find(
+      (candidate) =>
+        candidate.subject === subjectId &&
+        candidate.key === 'xmp:extended' &&
+        candidate.scope === scope
+    );
+    session.addRemoved({
+      id: entry?.id ?? session.syntheticId(scope, 'xmp-extended'),
+      kind: 'xmp',
+      label: 'Extended XMP packet (unreadable group)',
+      subject: subjectId,
+      scope,
+      reason: 'metadata removed',
+    });
   }
   const validExtendedChunks = new Set<number>();
   for (const carrier of extendedCarriers) {

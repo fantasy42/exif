@@ -259,26 +259,26 @@ export function cleanRemainingMarkers(session: CleanSession): Result<void> {
       continue;
     }
     if (marker.marker === JPEG_MARKER_COM) {
+      const carrier = structure.comCarriers.find(
+        (candidate) => candidate.markerIndex === markerIndex
+      );
+      const scope = carrier?.scope ?? `${scopePrefix}jpeg:com:${markerIndex}`;
       const entry = inspection.entries.find(
         (candidate) =>
           candidate.subject === subjectId &&
           candidate.key === 'container:COM' &&
-          candidate.scope.startsWith(`${scopePrefix}jpeg:com:`) &&
-          candidate.raw.bytes !== undefined &&
-          bytesEqual(candidate.raw.bytes, payload)
+          candidate.scope === scope
       );
       const set = session.addMarkerEdit(markerIndex, {kind: 'remove'});
       if (!set.ok) {
         return set;
       }
       session.addRemoved({
-        id:
-          entry?.id ??
-          session.syntheticId(`${scopePrefix}jpeg:com:${markerIndex}`, 'com'),
+        id: entry?.id ?? session.syntheticId(scope, 'com'),
         kind: 'metadata',
         label: 'JPEG comment',
         subject: subjectId,
-        scope: entry?.scope ?? `${scopePrefix}jpeg:com:${markerIndex}`,
+        scope: entry?.scope ?? scope,
         reason: 'metadata removed',
       });
       continue;
