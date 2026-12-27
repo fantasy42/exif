@@ -47,6 +47,7 @@ import {
 } from './image-inspection.ts';
 import {processExifApp1} from './jpeg-exif-carrier.ts';
 import {processIcc} from './jpeg-icc-carriers.ts';
+import {inspectJpegTrailingData} from './jpeg-inspect-trailing.ts';
 import {collectJpegJumbfStores} from './jpeg-jumbf-carriers.ts';
 import {
   JFIF_HEADER,
@@ -83,36 +84,6 @@ function warningWithScope(
   scope: string
 ): Diagnostic {
   return warning(code, message, {subject, scope});
-}
-
-function uncoveredRanges(
-  start: number,
-  end: number,
-  referenced: ReadonlyArray<{start: number; end: number}>
-): Array<{start: number; end: number}> {
-  const ranges = referenced
-    .flatMap((range) => {
-      const clipped = {
-        start: Math.max(start, range.start),
-        end: Math.min(end, range.end),
-      };
-      return clipped.end > clipped.start ? [clipped] : [];
-    })
-    .sort((left, right) => left.start - right.start || left.end - right.end);
-  const gaps: Array<{start: number; end: number}> = [];
-  let cursor = start;
-  for (const range of ranges) {
-    if (range.start > cursor) {
-      gaps.push({start: cursor, end: range.start});
-    }
-    if (range.end > cursor) {
-      cursor = range.end;
-    }
-  }
-  if (cursor < end) {
-    gaps.push({start: cursor, end});
-  }
-  return gaps;
 }
 
 function processParsedJpeg(
@@ -650,39 +621,14 @@ function processParsedJpeg(
     processIcc(context, iccPayloads, `${scopePrefix}jpeg:app2:icc:1`);
   }
 
-  if (jpeg.trailingStart < input.byteLength) {
-    const gaps = uncoveredRanges(
-      jpeg.trailingStart,
-      input.byteLength,
-      referencedRanges
-    );
-    gaps.forEach((gap, index) => {
-      const scope = `${scopePrefix}jpeg:trailing`;
-      draft.addEntry({
-        subject: subjectId,
-        scope,
-        family: 'container',
-        key: 'container:trailing',
-        part: `gap:${index}`,
-        raw: {
-          type: 'jpeg.trailing',
-          data: {length: gap.end - gap.start},
-          bytes: input.slice(gap.start, gap.end),
-        },
-        role: 'metadata',
-        editable: false,
-        deletable: true,
-        diagnostics: [
-          warningWithScope(
-            'JPEG_TRAILING_DATA',
-            `JPEG has ${gap.end - gap.start} bytes of unexplained trailing data after EOI.`,
-            subjectId,
-            scope
-          ),
-        ],
-      });
-    });
-  }
+  inspectJpegTrailingData(
+    jpeg,
+    input,
+    subjectId,
+    scopePrefix,
+    draft,
+    referencedRanges
+  );
 }
 
 interface InspectRequest {

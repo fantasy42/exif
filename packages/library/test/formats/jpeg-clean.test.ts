@@ -166,6 +166,83 @@ function mpfPreviewOnlyFixture(): Uint8Array {
   return output;
 }
 
+function mpfAuxiliaryTrailingFixture(): Uint8Array {
+  const auxiliaryBase = buildSliceJpeg({make: 'MPF Aux Cam', orientation: 8});
+  const tail = encoder.encode('AUXILIARY-TAIL-TOKEN');
+  const auxiliary = new Uint8Array(auxiliaryBase.byteLength + tail.byteLength);
+  auxiliary.set(auxiliaryBase);
+  auxiliary.set(tail, auxiliaryBase.byteLength);
+  const buildPayload = (start: number): Uint8Array => {
+    const tiff = buildTiff(
+      {
+        entries: [
+          {
+            tag: 0xb0_00,
+            type: 7,
+            valueBytes: encoder.encode('0100'),
+          },
+          {tag: 0xb0_01, type: 4, valueBytes: uint32Little(2)},
+          {
+            tag: 0xb0_02,
+            type: 7,
+            valueBytes: new Uint8Array([
+              ...mpfRecord(0x03_00_00, 0, 0),
+              ...mpfRecord(0x05_00_00, auxiliary.byteLength, start),
+            ]),
+          },
+        ],
+      },
+      {byteOrder: 'little'}
+    );
+    if (!tiff.ok) {
+      throw new Error(tiff.error.message);
+    }
+    return new Uint8Array([...encoder.encode('MPF\u0000'), ...tiff.value]);
+  };
+  const parsed = parseJpeg(PLAIN);
+  if (!parsed.ok) {
+    throw new Error(parsed.error.message);
+  }
+  const sos = parsed.value.markers.findIndex(
+    (marker) => marker.marker === JPEG_MARKER_SOS
+  );
+  const firstPass = spliceJpeg(PLAIN, [
+    {
+      op: 'insert',
+      beforeIndex: sos,
+      marker: JPEG_MARKER_APP2,
+      payload: buildPayload(0),
+    },
+  ]);
+  if (!firstPass.ok) {
+    throw new Error(firstPass.error.message);
+  }
+  const firstParsed = parseJpeg(firstPass.value);
+  if (!firstParsed.ok) {
+    throw new Error(firstParsed.error.message);
+  }
+  const mpfMarkerIndex = firstParsed.value.markers.findIndex(
+    (marker) =>
+      marker.marker === JPEG_MARKER_APP2 &&
+      marker.hasLength &&
+      startsWithBytes(marker.payload, 'MPF\u0000')
+  );
+  const mpfMarker = firstParsed.value.markers[mpfMarkerIndex]!;
+  const start = firstPass.value.byteLength - (mpfMarker.payloadStart + 4);
+  const secondPass = spliceJpeg(firstPass.value, [
+    {op: 'replace', index: mpfMarkerIndex, payload: buildPayload(start)},
+  ]);
+  if (!secondPass.ok) {
+    throw new Error(secondPass.error.message);
+  }
+  const output = new Uint8Array(
+    secondPass.value.byteLength + auxiliary.byteLength
+  );
+  output.set(secondPass.value);
+  output.set(auxiliary, secondPass.value.byteLength);
+  return output;
+}
+
 function acknowledged(plan: EditPlan): Array<string> {
   return [
     ...new Set(
@@ -492,6 +569,60 @@ describe('JPEG clean', () => {
           (entry) => entry.key === 'container:trailing'
         )
       ).toBe(false);
+    }
+  });
+
+  test('requires acknowledgement for trailing data inside a functional MPF auxiliary', async () => {
+    const input = mpfAuxiliaryTrailingFixture();
+    const inspection = await inspect(input);
+    expect(inspection.ok).toBe(true);
+    if (!inspection.ok) {
+      return;
+    }
+    const trailingEntries = inspection.value.entries.filter(
+      (entry) => entry.key === 'container:trailing'
+    );
+    expect(trailingEntries).toHaveLength(1);
+    expect(trailingEntries[0]?.subject).not.toBe('root');
+    const plan = await planClean(input);
+    expect(plan).toMatchObject({ok: true, value: {applicable: true}});
+    if (!plan.ok) {
+      return;
+    }
+    expect(plan.value.effects).toEqual([
+      expect.objectContaining({
+        code: 'RESIDUE_REMOVED',
+        requiresAcknowledgement: true,
+      }),
+    ]);
+    expect(plan.value.plannedRemoved).toContainEqual(
+      expect.objectContaining({
+        id: trailingEntries[0]?.id,
+        kind: 'residue',
+      })
+    );
+    const missing = await applyPlan(input, plan.value);
+    expect(missing).toMatchObject({
+      ok: false,
+      error: {code: 'ACKNOWLEDGEMENT_REQUIRED'},
+    });
+    const output = await applyPlanWithAcks(input, plan.value);
+    expect(containsText(output, 'AUXILIARY-TAIL-TOKEN')).toBe(false);
+    expect(containsText(output, 'MPF Aux Cam')).toBe(false);
+    expect(scanBytes(output)).toEqual(scanBytes(PLAIN));
+    const inspected = await inspect(output);
+    expect(inspected.ok).toBe(true);
+    if (inspected.ok) {
+      expect(
+        inspected.value.entries.some(
+          (entry) => entry.key === 'container:trailing'
+        )
+      ).toBe(false);
+      expect(
+        inspected.value.resources.filter(
+          (resource) => resource.kind === 'embedded-image'
+        )
+      ).toHaveLength(1);
     }
   });
 
