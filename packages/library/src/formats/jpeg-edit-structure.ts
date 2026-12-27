@@ -34,9 +34,11 @@ import {
 import {
   XMP_EXTENDED_HEADER,
   XMP_STANDARD_HEADER,
+  parseXmpPacket,
   parseExtendedXmpPayload,
 } from './jpeg-xmp-carriers.ts';
 import {startsWithBytes} from './jpeg-carrier-types.ts';
+import {XMP_NOTE_NAMESPACE, propertyScalarText} from './xmp-packet-edit.ts';
 
 export interface JpegExifCarrierEdit {
   ordinal: number;
@@ -60,7 +62,7 @@ export interface JpegXmpCarrierEdit {
   kind: 'standard' | 'extended' | 'photoshop-resource';
   markerIndex?: number;
   chunkMarkerIndexes?: Array<number>;
-  guid?: string;
+  standardScope?: string;
   photoshop?: {
     scope: string;
     markerIndex: number;
@@ -68,6 +70,26 @@ export interface JpegXmpCarrierEdit {
     resourceName: string;
   };
   packetBytes: Uint8Array;
+}
+
+function extendedXmpReference(
+  packetBytes: Uint8Array,
+  limits: Limits
+): string | undefined {
+  const parsed = parseXmpPacket(packetBytes, limits);
+  if (!parsed.ok) {
+    return undefined;
+  }
+  const property = parsed.value.properties.find(
+    (candidate) =>
+      candidate.name.namespaceUri === XMP_NOTE_NAMESPACE &&
+      candidate.name.localName === 'HasExtendedXMP'
+  );
+  if (!property) {
+    return undefined;
+  }
+  const text = propertyScalarText(property);
+  return text === null ? undefined : text.trim().toLowerCase();
 }
 
 export interface JpegPhotoshopResourceEdit {
@@ -273,7 +295,6 @@ export function collectJpegEditStructure(
         data: Uint8Array;
       }>;
       markerIndexes: Array<number>;
-      originalGuid: string;
     }
   >();
 
@@ -397,11 +418,6 @@ export function collectJpegEditStructure(
       } else if (startsWithBytes(payload, XMP_EXTENDED_HEADER)) {
         const chunk = parseExtendedXmpPayload(payload);
         if (chunk.ok) {
-          const guidStart = XMP_EXTENDED_HEADER.length;
-          let originalGuid = '';
-          for (let offset = 0; offset < 32; offset += 1) {
-            originalGuid += String.fromCharCode(payload[guidStart + offset]!);
-          }
           const existing = extendedGroups.get(chunk.value.guid);
           if (existing) {
             existing.chunks.push(chunk.value);
@@ -410,7 +426,6 @@ export function collectJpegEditStructure(
             extendedGroups.set(chunk.value.guid, {
               chunks: [chunk.value],
               markerIndexes: [markerIndex],
-              originalGuid,
             });
           }
         }
@@ -630,16 +645,28 @@ export function collectJpegEditStructure(
     }
   }
 
+  let extendedOrdinal = 0;
   for (const [guid, group] of extendedGroups) {
     const reassembled = reassembleExtendedXmp(group.chunks, limits);
     if (!reassembled.ok) {
       continue;
     }
+    extendedOrdinal += 1;
+    const standards = xmpCarriers.filter(
+      (carrier) => carrier.kind === 'standard'
+    );
+    const referenced = standards.find(
+      (carrier) =>
+        extendedXmpReference(carrier.packetBytes, limits) === guid.toLowerCase()
+    );
+    const standardScope =
+      referenced?.scope ??
+      (standards.length === 1 ? standards[0]!.scope : undefined);
     xmpCarriers.push({
-      scope: `${scopePrefix}jpeg:app1:xmp-extended:${guid}`,
+      scope: `${scopePrefix}jpeg:app1:xmp-extended:${extendedOrdinal}`,
       kind: 'extended',
       chunkMarkerIndexes: group.markerIndexes,
-      guid: group.originalGuid,
+      ...(standardScope === undefined ? null : {standardScope}),
       packetBytes: reassembled.value,
     });
   }

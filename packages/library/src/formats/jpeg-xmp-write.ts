@@ -533,7 +533,34 @@ export function writeXmpCarrier(
       }
     }
   }
-  for (const {index, operation} of input.operations) {
+  const removalOrder = input.operations
+    .filter(({index, operation}) => {
+      const identity = targetIdentities.get(index);
+      return (
+        operation.outcome === 'remove' &&
+        operation.occurrence !== undefined &&
+        identity !== undefined
+      );
+    })
+    .sort((left, right) => {
+      const leftIdentity = targetIdentities.get(left.index)!;
+      const rightIdentity = targetIdentities.get(right.index)!;
+      const leftKey = `${leftIdentity.namespaceUri}|${leftIdentity.localName}`;
+      const rightKey = `${rightIdentity.namespaceUri}|${rightIdentity.localName}`;
+      if (leftKey !== rightKey) {
+        return leftKey < rightKey ? -1 : 1;
+      }
+      if (leftIdentity.duplicateOrdinal !== rightIdentity.duplicateOrdinal) {
+        return rightIdentity.duplicateOrdinal - leftIdentity.duplicateOrdinal;
+      }
+      return (rightIdentity.itemIndex ?? -1) - (leftIdentity.itemIndex ?? -1);
+    });
+  const removalIndexes = new Set(removalOrder.map(({index}) => index));
+  const orderedOperations = [
+    ...removalOrder,
+    ...input.operations.filter(({index}) => !removalIndexes.has(index)),
+  ];
+  for (const {index, operation} of orderedOperations) {
     const before = working;
     const resolvedFields = new Set<string>();
     for (const entry of input.operations) {

@@ -115,7 +115,7 @@ export const CODE_SCHEMES: Readonly<Record<string, CodeSchemeDefinition>> = {
       '2': 'Portrait',
       '3': 'Night scene',
     },
-    xmp: {},
+    xmp: {Standard: '0', Landscape: '1', Portrait: '2', Night: '3'},
   },
 };
 

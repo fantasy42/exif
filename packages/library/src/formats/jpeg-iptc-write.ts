@@ -182,16 +182,20 @@ function makeUtf8(working: Array<WorkingDataset>): void {
   const declarationIndex = working.findIndex(
     (dataset) => dataset.record === 1 && dataset.dataset === 90
   );
+  const existing =
+    declarationIndex === -1 ? undefined : working[declarationIndex];
   const declaration: WorkingDataset = {
     record: 1,
     dataset: 90,
     data: IPTC_CODED_CHARACTER_SET_UTF8.slice(),
+    ...(existing?.originIndex === undefined
+      ? null
+      : {originIndex: existing.originIndex}),
   };
-  if (declarationIndex === -1) {
-    working.push(declaration);
-  } else {
-    working[declarationIndex] = declaration;
+  if (declarationIndex !== -1) {
+    working.splice(declarationIndex, 1);
   }
+  working.unshift(declaration);
 }
 
 function requireTextItems(
@@ -278,12 +282,14 @@ export function writeIptcCarrier(
       continue;
     }
     const originalIndexes = mapOriginalIndexes(input, occurrence);
-    const targets = originalIndexes.flatMap((originalIndex) => {
-      const found = working.findIndex(
-        (dataset) => dataset.originIndex === originalIndex
-      );
-      return found === -1 ? [] : [found];
-    });
+    const currentTargets = (): Array<number> =>
+      originalIndexes.flatMap((originalIndex) => {
+        const found = working.findIndex(
+          (dataset) => dataset.originIndex === originalIndex
+        );
+        return found === -1 ? [] : [found];
+      });
+    const targets = currentTargets();
     if (targets.length === 0) {
       operationErrors.set(
         index,
@@ -474,14 +480,15 @@ export function writeIptcCarrier(
       operationErrors.set(index, encodingError);
       continue;
     }
-    if (needsUtf8 && charset === 'iso646') {
+    if (needsUtf8) {
       makeUtf8(working);
     }
+    const encodingTargets = currentTargets();
     if (definition.valueKind === 'text-list') {
-      const firstTarget = targets[0]!;
+      const firstTarget = encodingTargets[0]!;
       const record = working[firstTarget]!.record;
       const dataset = working[firstTarget]!.dataset;
-      const removeSet = new Set(targets.slice(1));
+      const removeSet = new Set(encodingTargets.slice(1));
       const replacement = encoded.map((data) => ({
         record,
         dataset,
@@ -492,12 +499,11 @@ export function writeIptcCarrier(
           working.splice(position, 1);
         }
       }
-      const position = targets[0]!;
-      working.splice(position, 1, ...replacement);
+      working.splice(encodingTargets[0]!, 1, ...replacement);
       changed = true;
       continue;
     }
-    if (encoded.length !== 1 || targets.length !== 1) {
+    if (encoded.length !== 1 || encodingTargets.length !== 1) {
       operationErrors.set(
         index,
         error(
@@ -507,7 +513,7 @@ export function writeIptcCarrier(
       );
       continue;
     }
-    working[targets[0]!]!.data = encoded[0]!;
+    working[encodingTargets[0]!]!.data = encoded[0]!;
     changed = true;
   }
   const serialized = serializeIptcIim(

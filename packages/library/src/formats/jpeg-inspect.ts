@@ -637,11 +637,13 @@ function processParsedJpeg(
     }
   }
 
-  for (const [guid, chunks] of extendedGroups) {
+  let extendedOrdinal = 0;
+  for (const [, chunks] of extendedGroups) {
+    extendedOrdinal += 1;
     processXmpExtendedGroup(
       context,
       chunks,
-      `${scopePrefix}jpeg:app1:xmp-extended:${guid}`
+      `${scopePrefix}jpeg:app1:xmp-extended:${extendedOrdinal}`
     );
   }
   if (iccPayloads.length > 0) {

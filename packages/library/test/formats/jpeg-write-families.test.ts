@@ -2,7 +2,6 @@ import type {
   EditPlan,
   Inspection,
   Occurrence,
-  TemporalValue,
   ValueInput,
 } from '../../src/core/model.ts';
 
@@ -33,6 +32,7 @@ import {applyPlanWithAdapter, planEditWithAdapter} from '../../src/core/api.ts';
 import {typedValuesEqual} from '../../src/core/planning.ts';
 import {
   BASELINE_IMAGE_FIELD_IDS,
+  XMP_NAMESPACES,
   getFieldDefinition,
 } from '../../src/core/registry.ts';
 import {inspect, planClean, planEdit} from '../../src/index.ts';
@@ -45,6 +45,16 @@ import {
   verifyFixtureLedger,
 } from '../support/fixture-ledger.ts';
 import {FIXTURE_GENERATORS} from '../fixtures/generators.ts';
+import {
+  buildMetadataMatrixFixture,
+  matrixSample,
+  xmpMatrixMappings,
+} from '../support/jpeg-write-matrix.ts';
+import {
+  GPS_DATE_TIME_SAMPLE,
+  IPTC_DATE_SAMPLE,
+  SAMPLE_VALUES,
+} from '../support/jpeg-write-samples.ts';
 
 const FIXTURE_DIRECTORY = join(import.meta.dirname, '..', 'fixtures');
 const FILES = readFixtureFiles(FIXTURE_DIRECTORY);
@@ -58,170 +68,6 @@ const WRITABLE_FIELDS = BASELINE_IMAGE_FIELD_IDS.filter(
   (field) => field !== 'technical.bitsPerChannel'
 );
 const encoder = new TextEncoder();
-
-const SAMPLE_VALUES: Record<string, ValueInput> = {
-  'gps.latitude': 37.7749,
-  'gps.longitude': 139.6917,
-  'gps.altitude': 123.5,
-  'gps.date': {
-    kind: 'temporal',
-    includesDate: true,
-    includesTime: false,
-    year: 2025,
-    month: 2,
-    day: 3,
-    zone: 'defined-utc',
-    utcOffsetMinutes: 0,
-    precision: 'day',
-  },
-  'gps.time': {
-    kind: 'temporal',
-    includesDate: false,
-    includesTime: true,
-    hour: 11,
-    minute: 22,
-    second: 33,
-    zone: 'defined-utc',
-    utcOffsetMinutes: 0,
-    precision: 'second',
-  },
-  'camera.make': 'Replacement Camera Co',
-  'camera.model': 'Replacement Model X',
-  'camera.software': 'Replacement Software 2.0',
-  'lens.model': 'Replacement Lens 50mm',
-  'lens.make': 'Replacement Optics',
-  'camera.serialNumber': 'REPLACEMENT-77',
-  'exposure.shutterSpeed': 0.125,
-  'exposure.aperture': 4,
-  'exposure.iso': 400,
-  'lens.focalLength': 50,
-  'lens.focalLength35mm': 75,
-  'exposure.flash': {
-    kind: 'flash',
-    fired: true,
-    mode: 'on',
-    redEye: false,
-    returnDetected: null,
-  },
-  'exposure.whiteBalance': {
-    kind: 'code',
-    scheme: 'exif.whiteBalance',
-    code: '1',
-  },
-  'exposure.meteringMode': {
-    kind: 'code',
-    scheme: 'exif.meteringMode',
-    code: '3',
-  },
-  'exposure.mode': {kind: 'code', scheme: 'exif.exposureMode', code: '2'},
-  'exposure.digitalZoom': 2,
-  'exposure.contrast': {kind: 'code', scheme: 'exif.contrast', code: '2'},
-  'exposure.saturation': {
-    kind: 'code',
-    scheme: 'exif.saturation',
-    code: '1',
-  },
-  'exposure.sharpness': {
-    kind: 'code',
-    scheme: 'exif.sharpness',
-    code: '2',
-  },
-  'exposure.sceneType': {
-    kind: 'code',
-    scheme: 'exif.sceneType',
-    code: '2',
-  },
-  'date.taken': {
-    kind: 'temporal',
-    includesDate: true,
-    includesTime: true,
-    year: 2025,
-    month: 2,
-    day: 3,
-    hour: 4,
-    minute: 5,
-    second: 6,
-    fractionalSecond: '123',
-    zone: 'stated',
-    utcOffsetMinutes: 120,
-    precision: 'subsecond',
-  },
-  'date.created': {
-    kind: 'temporal',
-    includesDate: true,
-    includesTime: true,
-    year: 2025,
-    month: 2,
-    day: 3,
-    hour: 4,
-    minute: 5,
-    second: 6,
-    fractionalSecond: '45',
-    zone: 'stated',
-    utcOffsetMinutes: -300,
-    precision: 'subsecond',
-  },
-  'date.modified': {
-    kind: 'temporal',
-    includesDate: true,
-    includesTime: true,
-    year: 2025,
-    month: 2,
-    day: 3,
-    hour: 4,
-    minute: 5,
-    second: 6,
-    zone: 'floating',
-    utcOffsetMinutes: null,
-    precision: 'second',
-  },
-  description: 'Replacement description text',
-  author: ['Replacement Author'],
-  copyright: 'Replacement copyright notice',
-  comment: 'Replacement comment text',
-  'technical.colorSpace': {
-    kind: 'code',
-    scheme: 'exif.colorSpace',
-    code: '2',
-  },
-  'technical.orientation': {
-    kind: 'code',
-    scheme: 'exif.orientation',
-    code: '1',
-  },
-  'technical.xResolution': 150,
-  'technical.yResolution': 200,
-};
-
-const IPTC_DATE_SAMPLE: TemporalValue = {
-  kind: 'temporal',
-  includesDate: true,
-  includesTime: true,
-  year: 2025,
-  month: 2,
-  day: 3,
-  hour: 4,
-  minute: 5,
-  second: 6,
-  zone: 'stated',
-  utcOffsetMinutes: -300,
-  precision: 'second',
-};
-
-const GPS_DATE_TIME_SAMPLE: TemporalValue = {
-  kind: 'temporal',
-  includesDate: true,
-  includesTime: true,
-  year: 2025,
-  month: 2,
-  day: 3,
-  hour: 4,
-  minute: 5,
-  second: 6,
-  zone: 'defined-utc',
-  utcOffsetMinutes: 0,
-  precision: 'second',
-};
 
 function inspectOrThrow(bytes: Uint8Array, label: string): Inspection {
   const result = inspectJpeg(bytes);
@@ -238,6 +84,23 @@ function fieldOccurrences(
   return (
     inspection.subjects[0]?.fields.find((view) => view.field === field)
       ?.occurrences ?? []
+  );
+}
+
+function xmpOccurrencesForMapping(
+  inspection: Inspection,
+  field: string,
+  mapping: {namespace: string; localName: string}
+): Array<Occurrence> {
+  const baseKey = `xmp:${mapping.namespace}|${mapping.localName}`;
+  const entryKeys = new Map(
+    inspection.entries.map((entry) => [entry.id, entry.key])
+  );
+  return fieldOccurrences(inspection, field).filter((occurrence) =>
+    occurrence.entries.some((id) => {
+      const key = entryKeys.get(id);
+      return key === baseKey || key?.startsWith(`${baseKey}[`);
+    })
   );
 }
 
@@ -335,6 +198,12 @@ function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
   );
 }
 
+function md5HexUpper(bytes: Uint8Array): string {
+  return Array.from(md5(bytes), (byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
+}
+
 function indexOfSequence(haystack: Uint8Array, needle: Uint8Array): number {
   if (needle.length === 0) {
     return 0;
@@ -382,16 +251,16 @@ function jpegWithSegments(
 
 function homeOf(scope: string): 'xmp' | 'iptc' | 'com' | null {
   if (
-    /^jpeg:app1:xmp:\d+$/u.test(scope) ||
-    /^jpeg:app1:xmp-extended:[0-9a-f]+$/u.test(scope) ||
-    /^jpeg:app13:photoshop:\d+\/xmp\/\d+$/u.test(scope)
+    /(?:^|\/)jpeg:app1:xmp:\d+$/u.test(scope) ||
+    /(?:^|\/)jpeg:app1:xmp-extended:\d+$/u.test(scope) ||
+    /(?:^|\/)jpeg:app13:photoshop:\d+\/xmp\/\d+$/u.test(scope)
   ) {
     return 'xmp';
   }
-  if (/^jpeg:app13:photoshop:\d+\/iptc\/\d+$/u.test(scope)) {
+  if (/(?:^|\/)jpeg:app13:photoshop:\d+\/iptc\/\d+$/u.test(scope)) {
     return 'iptc';
   }
-  if (/^jpeg:com:\d+$/u.test(scope)) {
+  if (/(?:^|\/)jpeg:com:\d+$/u.test(scope)) {
     return 'com';
   }
   return null;
@@ -511,7 +380,7 @@ describe('JPEG XMP, IPTC, and COM writes across the registry', () => {
       );
       for (const occurrence of occurrences) {
         const home = homeOf(occurrence.scope)!;
-        test(`replaces ${field} in ${fixture.label} ${occurrence.scope}`, async () => {
+        test(`writes ${field} in ${fixture.label} ${occurrence.scope}`, async () => {
           const value = sampleFor(field, home);
           const plan = await planJpeg(fixture.bytes, [
             {
@@ -525,7 +394,12 @@ describe('JPEG XMP, IPTC, and COM writes across the registry', () => {
           const operation = plan.operations.find(
             (candidate) => candidate.occurrence === occurrence.id
           );
-          expect(['replace', 'unchanged']).toContain(operation?.outcome);
+          expect(operation?.outcome).toBe(
+            operation?.value !== undefined &&
+              typedValuesEqual(occurrence.value, operation.value)
+              ? 'unchanged'
+              : 'replace'
+          );
           expect(operation?.field).toBe(field);
           const applied = await applyJpeg(fixture.bytes, plan);
           const after = inspectOrThrow(applied.output, `${field} replaced`);
@@ -733,6 +607,73 @@ describe('XMP language alternatives, containers, and additions', () => {
         (candidate) => candidate.id === fallback.id
       )?.value
     ).toEqual(fallback.value);
+  });
+
+  test('deletes every language item of an XMP text field and leaves no stale token', async () => {
+    const plan = await planJpeg(COMPREHENSIVE, [
+      {op: 'delete', field: 'description'},
+    ]);
+    expect(plan.applicable).toBe(true);
+    expect(
+      plan.operations.every((operation) => operation.outcome === 'remove')
+    ).toBe(true);
+    expect(plan.effects).toEqual([]);
+    const applied = await applyJpeg(COMPREHENSIVE, plan);
+    const after = inspectOrThrow(applied.output, 'multi-language delete');
+    expect(fieldOccurrences(after, 'description')).toEqual([]);
+    for (const token of [
+      'Extended description',
+      'Description francaise',
+      'PS XMP description',
+      'PS EXIF description',
+      'PS Caption',
+    ]) {
+      expect(
+        indexOfSequence(applied.output, encoder.encode(token)),
+        token
+      ).toBe(-1);
+    }
+  });
+
+  test('deletes duplicate same-name XMP properties without leaving a copy', async () => {
+    const packet = encoder.encode(
+      [
+        '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>',
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/">',
+        '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">',
+        '<rdf:Description rdf:about="" xmlns:tiff="http://ns.adobe.com/tiff/1.0/">',
+        '<tiff:Make>Duplicate One</tiff:Make>',
+        '<tiff:Make>Duplicate Two</tiff:Make>',
+        '</rdf:Description>',
+        '</rdf:RDF>',
+        '</x:xmpmeta>',
+        '<?xpacket end="w"?>',
+      ].join('')
+    );
+    const input = jpegWithSegments(PLAIN, [
+      {marker: JPEG_MARKER_APP1, payload: xmpStandardPayload(packet)},
+    ]);
+    const before = inspectOrThrow(input, 'duplicate XMP properties');
+    expect(fieldOccurrences(before, 'camera.make')).toHaveLength(2);
+    const remove = await planJpeg(input, [
+      {op: 'delete', field: 'camera.make'},
+    ]);
+    expect(remove.applicable).toBe(true);
+    expect(
+      remove.operations.every((operation) => operation.outcome === 'remove')
+    ).toBe(true);
+    const applied = await applyJpeg(input, remove);
+    const after = inspectOrThrow(
+      applied.output,
+      'duplicate XMP properties removed'
+    );
+    expect(fieldOccurrences(after, 'camera.make')).toEqual([]);
+    for (const token of ['Duplicate One', 'Duplicate Two']) {
+      expect(
+        indexOfSequence(applied.output, encoder.encode(token)),
+        token
+      ).toBe(-1);
+    }
   });
 
   test('replaces and removes an XMP text-list and a Flash struct', async () => {
@@ -1048,16 +989,7 @@ describe('XMP size boundaries and extended chunks', () => {
     );
   });
 
-  test('rewrites extended chunks at the 65458/65459 boundary with a stable GUID', async () => {
-    const standard = buildXmpPacket([
-      {
-        prefix: 'tiff',
-        namespaceUri: 'http://ns.adobe.com/tiff/1.0/',
-        localName: 'Model',
-        kind: 'simple',
-        text: 'Main Packet',
-      },
-    ]);
+  test('rewrites extended chunks at the 65458/65459 boundary with the rebuilt GUID reference', async () => {
     const extended = buildXmpPacket([
       {
         prefix: 'tiff',
@@ -1067,11 +999,30 @@ describe('XMP size boundaries and extended chunks', () => {
         text: 'Seed',
       },
     ]);
-    if (!standard.ok || !extended.ok) {
-      throw new Error('XMP packet build failed.');
+    if (!extended.ok) {
+      throw new Error(extended.error.message);
     }
-    const guid = 'ABCDEF0123456789ABCDEF0123456789';
-    const chunks = splitExtendedXmp(guid, extended.value, 65_458);
+    const initialGuid = md5HexUpper(extended.value);
+    const standard = buildXmpPacket([
+      {
+        prefix: 'tiff',
+        namespaceUri: 'http://ns.adobe.com/tiff/1.0/',
+        localName: 'Model',
+        kind: 'simple',
+        text: 'Main Packet',
+      },
+      {
+        prefix: 'xmpNote',
+        namespaceUri: 'http://ns.adobe.com/xmp/note/',
+        localName: 'HasExtendedXMP',
+        kind: 'simple',
+        text: initialGuid,
+      },
+    ]);
+    if (!standard.ok) {
+      throw new Error(standard.error.message);
+    }
+    const chunks = splitExtendedXmp(initialGuid, extended.value, 65_458);
     if (!chunks.ok) {
       throw new Error(chunks.error.message);
     }
@@ -1089,8 +1040,6 @@ describe('XMP size boundaries and extended chunks', () => {
     const occurrence = fieldOccurrences(before, 'camera.make').find(
       (candidate) => candidate.scope.includes('xmp-extended')
     )!;
-    const standardPayloadBefore = appMarkers(input, JPEG_MARKER_APP1, 'h')[0]!
-      .payload;
     const lengthAtLimit = 65_458 - (extended.value.byteLength - 'Seed'.length);
     for (const [targetLength, expectedChunks] of [
       [65_458, 1],
@@ -1126,9 +1075,6 @@ describe('XMP size boundaries and extended chunks', () => {
             'http://ns.adobe.com/xap/1.0/\u0000'
       );
       expect(standardPayloads).toHaveLength(1);
-      expect(
-        bytesEqual(standardPayloads[0]!.payload, standardPayloadBefore)
-      ).toBe(true);
       const extendedMarkers = parsed.value.markers.filter(
         (marker) =>
           marker.marker === JPEG_MARKER_APP1 &&
@@ -1146,10 +1092,19 @@ describe('XMP size boundaries and extended chunks', () => {
           total: view.getUint32(0, false),
           offset: view.getUint32(4, false),
           dataLength: payload.byteLength - 75,
+          data: payload.subarray(75),
         };
       });
+      const assembled = concat(
+        headers
+          .slice()
+          .sort((left, right) => left.offset - right.offset)
+          .map((header) => header.data)
+      );
+      const newGuid = md5HexUpper(assembled);
+      expect(newGuid).not.toBe(initialGuid);
       for (const header of headers) {
-        expect(header.guid).toBe(guid);
+        expect(header.guid).toBe(newGuid);
         expect(header.total).toBe(targetLength);
       }
       expect(headers.map((header) => header.offset)).toEqual(
@@ -1158,7 +1113,132 @@ describe('XMP size boundaries and extended chunks', () => {
       expect(headers.map((header) => header.dataLength)).toEqual(
         expectedChunks === 1 ? [65_458] : [65_458, 1]
       );
+      const standardText = new TextDecoder().decode(
+        standardPayloads[0]!.payload.subarray(29)
+      );
+      expect(standardText).toContain(newGuid);
+      expect(standardText).not.toContain(initialGuid);
+      expect(standardText).toContain('<tiff:Model>Main Packet</tiff:Model>');
     }
+  });
+
+  test('applies a standard packet edit and its rebuilt extended GUID reference together', async () => {
+    const extended = buildXmpPacket([
+      {
+        prefix: 'tiff',
+        namespaceUri: 'http://ns.adobe.com/tiff/1.0/',
+        localName: 'Make',
+        kind: 'simple',
+        text: 'Extended Make',
+      },
+    ]);
+    if (!extended.ok) {
+      throw new Error(extended.error.message);
+    }
+    const initialGuid = md5HexUpper(extended.value);
+    const standard = buildXmpPacket([
+      {
+        prefix: 'tiff',
+        namespaceUri: 'http://ns.adobe.com/tiff/1.0/',
+        localName: 'Model',
+        kind: 'simple',
+        text: 'Main Packet',
+      },
+      {
+        prefix: 'xmpNote',
+        namespaceUri: 'http://ns.adobe.com/xmp/note/',
+        localName: 'HasExtendedXMP',
+        kind: 'simple',
+        text: initialGuid,
+      },
+    ]);
+    if (!standard.ok) {
+      throw new Error(standard.error.message);
+    }
+    const chunks = splitExtendedXmp(initialGuid, extended.value, 65_458);
+    if (!chunks.ok) {
+      throw new Error(chunks.error.message);
+    }
+    const input = jpegWithSegments(PLAIN, [
+      {marker: JPEG_MARKER_APP1, payload: xmpStandardPayload(standard.value)},
+      ...chunks.value.map((chunk) => ({
+        marker: JPEG_MARKER_APP1,
+        payload: extendedPayload(
+          chunk.guid,
+          chunk.totalLength,
+          chunk.offset,
+          chunk.data
+        ),
+      })),
+    ]);
+    const before = inspectOrThrow(input, 'extended and standard edits');
+    const make = fieldOccurrences(before, 'camera.make').find((candidate) =>
+      candidate.scope.includes('xmp-extended')
+    )!;
+    const model = fieldOccurrences(before, 'camera.model').find((candidate) =>
+      candidate.scope.includes('jpeg:app1:xmp:1')
+    )!;
+    const plan = await planJpeg(input, [
+      {
+        op: 'set',
+        field: 'camera.make',
+        value: 'Edited Extended Make',
+        targets: {mode: 'only', occurrences: [make.id]},
+      },
+      {
+        op: 'set',
+        field: 'camera.model',
+        value: 'Edited Main Model',
+        targets: {mode: 'only', occurrences: [model.id]},
+      },
+    ]);
+    expect(plan.applicable).toBe(true);
+    expect(plan.operations.map((operation) => operation.outcome)).toEqual([
+      'replace',
+      'replace',
+    ]);
+    const applied = await applyJpeg(input, plan);
+    const after = inspectOrThrow(
+      applied.output,
+      'extended and standard applied'
+    );
+    expect(
+      fieldOccurrences(after, 'camera.make').find(
+        (candidate) => candidate.id === make.id
+      )?.value
+    ).toEqual({kind: 'text', text: 'Edited Extended Make'});
+    expect(
+      fieldOccurrences(after, 'camera.model').find(
+        (candidate) => candidate.id === model.id
+      )?.value
+    ).toEqual({kind: 'text', text: 'Edited Main Model'});
+    const parsed = parseJpeg(applied.output);
+    if (!parsed.ok) {
+      throw new Error(parsed.error.message);
+    }
+    const standardPayload = parsed.value.markers.find(
+      (marker) =>
+        marker.marker === JPEG_MARKER_APP1 &&
+        marker.hasLength &&
+        new TextDecoder().decode(marker.payload.subarray(0, 29)) ===
+          'http://ns.adobe.com/xap/1.0/\u0000'
+    )!.payload;
+    const extendedMarkers = parsed.value.markers.filter(
+      (marker) =>
+        marker.marker === JPEG_MARKER_APP1 &&
+        marker.hasLength &&
+        new TextDecoder().decode(marker.payload.subarray(0, 35)) ===
+          'http://ns.adobe.com/xmp/extension/\u0000'
+    );
+    const assembled = concat(
+      extendedMarkers.map((marker) => marker.payload.subarray(75))
+    );
+    const newGuid = md5HexUpper(assembled);
+    const standardText = new TextDecoder().decode(standardPayload.subarray(29));
+    expect(standardText).toContain(newGuid);
+    expect(standardText).toContain(
+      '<tiff:Model>Edited Main Model</tiff:Model>'
+    );
   });
 });
 
@@ -1292,12 +1372,74 @@ describe('IPTC, Photoshop APP13, and COM boundaries', () => {
         (dataset) => dataset.record === 1 && dataset.dataset === 90
       )?.data
     ).toEqual(Uint8Array.of(0x1b, 0x25, 0x47));
+    const declarationIndex = utf8Datasets.value.findIndex(
+      (dataset) => dataset.record === 1 && dataset.dataset === 90
+    );
+    const captionIndex = utf8Datasets.value.findIndex(
+      (dataset) => dataset.record === 2 && dataset.dataset === 120
+    );
+    expect(declarationIndex).toBeGreaterThanOrEqual(0);
+    expect(declarationIndex).toBeLessThan(captionIndex);
     const after = inspectOrThrow(utf8Applied.output, 'utf8 IPTC');
     expect(
       fieldOccurrences(after, 'description').find(
         (candidate) => candidate.id === occurrence.id
       )?.value
     ).toEqual({kind: 'text', text: 'Café caption'});
+  });
+
+  test('moves an existing UTF-8 declaration before record 2 text', async () => {
+    const iptc = serializeIptcIim([
+      {record: 2, dataset: 120, data: encoder.encode('Café caption')},
+      {record: 1, dataset: 90, data: Uint8Array.of(0x1b, 0x25, 0x47)},
+    ]);
+    if (!iptc.ok) {
+      throw new Error(iptc.error.message);
+    }
+    const input = jpegWithSegments(PLAIN, [
+      {
+        marker: JPEG_MARKER_APP13,
+        payload: photoshopPayload([
+          {id: IPTC_IIM_RESOURCE_ID, name: '', data: iptc.value},
+        ]),
+      },
+    ]);
+    const before = inspectOrThrow(input, 'misordered UTF-8 declaration');
+    const occurrence = fieldOccurrences(before, 'description').find(
+      (candidate) => candidate.scope.includes('/iptc/')
+    )!;
+    expect(occurrence.value).toEqual({kind: 'text', text: 'Café caption'});
+    const plan = await planJpeg(input, [
+      {
+        op: 'set',
+        field: 'description',
+        value: 'Plain replacement',
+        targets: {mode: 'only', occurrences: [occurrence.id]},
+      },
+    ]);
+    expect(plan.applicable).toBe(true);
+    const applied = await applyJpeg(input, plan);
+    const resources = photoshopResources(applied.output);
+    const updated = resources.find(
+      (resource) => resource.id === IPTC_IIM_RESOURCE_ID
+    )!;
+    const datasets = parseIptcIim(updated.data);
+    if (!datasets.ok) {
+      throw new Error(datasets.error.message);
+    }
+    expect(
+      datasets.value.filter(
+        (dataset) => dataset.record === 1 && dataset.dataset === 90
+      )
+    ).toHaveLength(1);
+    const declarationIndex = datasets.value.findIndex(
+      (dataset) => dataset.record === 1 && dataset.dataset === 90
+    );
+    const captionIndex = datasets.value.findIndex(
+      (dataset) => dataset.record === 2 && dataset.dataset === 120
+    );
+    expect(declarationIndex).toBeGreaterThanOrEqual(0);
+    expect(declarationIndex).toBeLessThan(captionIndex);
   });
 
   test('blocks IPTC text writes under an unsupported charset but allows deletion', async () => {
@@ -1841,6 +1983,250 @@ describe('JPEG same-subject copies and previews', () => {
         true
       );
     }
+  });
+});
+
+describe('JPEG metadata homes generated from the registry', () => {
+  const MATRIX = buildMetadataMatrixFixture(PLAIN);
+  const matrixInspection = inspectOrThrow(MATRIX, 'registry matrix');
+  const integerXmpMeasures = new Set([
+    `${XMP_NAMESPACES.exif}|FocalLengthIn35mmFilm`,
+    `${XMP_NAMESPACES.exifEX}|PhotographicSensitivity`,
+    `${XMP_NAMESPACES.exif}|ISOSpeedRatings`,
+  ]);
+
+  for (const {definition, mapping} of xmpMatrixMappings()) {
+    test(`replaces and removes ${definition.id} ${mapping.localName} in root and preview XMP`, async () => {
+      const occurrences = xmpOccurrencesForMapping(
+        matrixInspection,
+        definition.id,
+        mapping
+      );
+      expect(occurrences).toHaveLength(2);
+      for (const occurrence of occurrences) {
+        const plan = await planJpeg(MATRIX, [
+          {
+            op: 'set',
+            field: definition.id,
+            value: matrixSample(definition.id, 'xmp'),
+            targets: {mode: 'only', occurrences: [occurrence.id]},
+          },
+        ]);
+        expect(plan.applicable).toBe(true);
+        const operation = plan.operations.find(
+          (candidate) => candidate.occurrence === occurrence.id
+        );
+        expect(operation?.outcome).toBe('replace');
+        expect(operation?.field).toBe(definition.id);
+        const applied = await applyJpeg(MATRIX, plan);
+        const after = inspectOrThrow(
+          applied.output,
+          `${definition.id} ${mapping.localName} replace`
+        );
+        const actual = fieldOccurrences(after, definition.id).find(
+          (candidate) => candidate.id === occurrence.id
+        );
+        expect(actual).toBeDefined();
+        expect(typedValuesEqual(actual?.value, operation?.value)).toBe(true);
+        for (const other of occurrences) {
+          if (other.id === occurrence.id) {
+            continue;
+          }
+          expect(
+            fieldOccurrences(after, definition.id).find(
+              (candidate) => candidate.id === other.id
+            )?.value
+          ).toEqual(other.value);
+        }
+        if (definition.valueKind === 'measure') {
+          const key = `${mapping.namespace}|${mapping.localName}`;
+          const baseKey = `xmp:${mapping.namespace}|${mapping.localName}`;
+          const entries = after.entries.filter(
+            (entry) =>
+              entry.key === baseKey || entry.key.startsWith(`${baseKey}[`)
+          );
+          expect(entries.length).toBeGreaterThan(0);
+          for (const entry of entries) {
+            const text = entry.raw.text;
+            expect(text).toBeDefined();
+            if (integerXmpMeasures.has(key)) {
+              expect(text).toMatch(/^-?\d+$/u);
+            } else {
+              expect(text).toMatch(/^-?\d+\/\d+$/u);
+            }
+          }
+        }
+      }
+      const remove = await planJpeg(MATRIX, [
+        {
+          op: 'delete',
+          field: definition.id,
+          targets: {
+            mode: 'only',
+            occurrences: occurrences.map((occurrence) => occurrence.id),
+          },
+        },
+      ]);
+      expect(remove.applicable).toBe(true);
+      for (const occurrence of occurrences) {
+        expect(
+          remove.operations.find(
+            (candidate) => candidate.occurrence === occurrence.id
+          )
+        ).toMatchObject({outcome: 'remove', field: definition.id});
+      }
+      const removed = await applyJpeg(MATRIX, remove);
+      const afterRemove = inspectOrThrow(
+        removed.output,
+        `${definition.id} ${mapping.localName} remove`
+      );
+      expect(
+        xmpOccurrencesForMapping(afterRemove, definition.id, mapping)
+      ).toEqual([]);
+    });
+  }
+
+  for (const field of WRITABLE_FIELDS) {
+    const definition = getFieldDefinition(field)!;
+    if ((definition.iptc?.length ?? 0) === 0) {
+      continue;
+    }
+    test(`replaces and removes ${field} in preview IPTC`, async () => {
+      const occurrences = fieldOccurrences(matrixInspection, field).filter(
+        (occurrence) => homeOf(occurrence.scope) === 'iptc'
+      );
+      expect(occurrences).toHaveLength(1);
+      const occurrence = occurrences[0]!;
+      const plan = await planJpeg(MATRIX, [
+        {
+          op: 'set',
+          field,
+          value: matrixSample(field, 'iptc'),
+          targets: {mode: 'only', occurrences: [occurrence.id]},
+        },
+      ]);
+      expect(plan.applicable).toBe(true);
+      const operation = plan.operations.find(
+        (candidate) => candidate.occurrence === occurrence.id
+      );
+      expect(operation?.outcome).toBe('replace');
+      const applied = await applyJpeg(MATRIX, plan);
+      const after = inspectOrThrow(applied.output, `${field} preview IPTC`);
+      const actual = fieldOccurrences(after, field).find(
+        (candidate) => candidate.id === occurrence.id
+      );
+      expect(typedValuesEqual(actual?.value, operation?.value)).toBe(true);
+      const remove = await planJpeg(MATRIX, [
+        {
+          op: 'delete',
+          field,
+          targets: {mode: 'only', occurrences: [occurrence.id]},
+        },
+      ]);
+      expect(remove.applicable).toBe(true);
+      expect(
+        remove.operations.find(
+          (candidate) => candidate.occurrence === occurrence.id
+        )
+      ).toMatchObject({outcome: 'remove', field});
+      const removed = await applyJpeg(MATRIX, remove);
+      const afterRemove = inspectOrThrow(
+        removed.output,
+        `${field} preview IPTC removed`
+      );
+      expect(
+        fieldOccurrences(afterRemove, field).some(
+          (candidate) => candidate.id === occurrence.id
+        )
+      ).toBe(false);
+    });
+  }
+
+  test('replaces and removes the preview COM comment', async () => {
+    const occurrences = fieldOccurrences(matrixInspection, 'comment').filter(
+      (occurrence) => homeOf(occurrence.scope) === 'com'
+    );
+    expect(occurrences).toHaveLength(1);
+    const occurrence = occurrences[0]!;
+    const plan = await planJpeg(MATRIX, [
+      {
+        op: 'set',
+        field: 'comment',
+        value: matrixSample('comment', 'com'),
+        targets: {mode: 'only', occurrences: [occurrence.id]},
+      },
+    ]);
+    expect(plan.applicable).toBe(true);
+    const operation = plan.operations.find(
+      (candidate) => candidate.occurrence === occurrence.id
+    );
+    expect(operation?.outcome).toBe('replace');
+    const applied = await applyJpeg(MATRIX, plan);
+    const after = inspectOrThrow(applied.output, 'preview COM replaced');
+    expect(
+      typedValuesEqual(
+        fieldOccurrences(after, 'comment').find(
+          (candidate) => candidate.id === occurrence.id
+        )?.value,
+        operation?.value
+      )
+    ).toBe(true);
+    const remove = await planJpeg(MATRIX, [
+      {
+        op: 'delete',
+        field: 'comment',
+        targets: {mode: 'only', occurrences: [occurrence.id]},
+      },
+    ]);
+    expect(remove.applicable).toBe(true);
+    const removed = await applyJpeg(MATRIX, remove);
+    const afterRemove = inspectOrThrow(removed.output, 'preview COM removed');
+    expect(
+      fieldOccurrences(afterRemove, 'comment').some(
+        (candidate) => candidate.id === occurrence.id
+      )
+    ).toBe(false);
+  });
+
+  test('writes and deletes every XMP copy of camera.make across root and preview', async () => {
+    const occurrences = fieldOccurrences(
+      matrixInspection,
+      'camera.make'
+    ).filter((occurrence) => homeOf(occurrence.scope) === 'xmp');
+    expect(occurrences).toHaveLength(2);
+    const plan = await planJpeg(MATRIX, [
+      {op: 'set', field: 'camera.make', value: 'Every Matrix Camera'},
+    ]);
+    expect(plan.applicable).toBe(true);
+    const selected = plan.operations.filter((operation) =>
+      occurrences.some((candidate) => candidate.id === operation.occurrence)
+    );
+    expect(selected).toHaveLength(2);
+    expect(selected.every((operation) => operation.outcome === 'replace')).toBe(
+      true
+    );
+    const applied = await applyJpeg(MATRIX, plan);
+    const after = inspectOrThrow(applied.output, 'all matrix makes written');
+    for (const occurrence of occurrences) {
+      expect(
+        fieldOccurrences(after, 'camera.make').find(
+          (candidate) => candidate.id === occurrence.id
+        )?.value
+      ).toEqual({kind: 'text', text: 'Every Matrix Camera'});
+    }
+    expect(
+      indexOfSequence(applied.output, encoder.encode('Initial Matrix Make'))
+    ).toBe(-1);
+    const remove = await planJpeg(MATRIX, [
+      {op: 'delete', field: 'camera.make'},
+    ]);
+    expect(remove.applicable).toBe(true);
+    const removed = await applyJpeg(MATRIX, remove);
+    const afterRemove = inspectOrThrow(
+      removed.output,
+      'all matrix makes deleted'
+    );
+    expect(fieldOccurrences(afterRemove, 'camera.make')).toEqual([]);
   });
 });
 

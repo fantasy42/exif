@@ -228,6 +228,24 @@ function measureText(
     }
     return ok(xmpRationalText(apex));
   }
+  const integerTyped =
+    (definition.id === 'lens.focalLength35mm' &&
+      mapping.localName === 'FocalLengthIn35mmFilm') ||
+    (definition.id === 'exposure.iso' &&
+      (mapping.localName === 'PhotographicSensitivity' ||
+        mapping.localName === 'ISOSpeedRatings'));
+  if (integerTyped) {
+    const exact = measureRational(value);
+    if (!exact.ok) {
+      return exact;
+    }
+    if (exact.value.denominator !== 1) {
+      return notRepresentable(
+        `XMP ${mapping.localName} is integer-typed and cannot hold a fractional measure.`
+      );
+    }
+    return ok(String(exact.value.numerator));
+  }
   if (!Number.isFinite(value.value)) {
     return errorResult('VALUE_INVALID', 'Measure value must be finite.');
   }

@@ -25,6 +25,7 @@ import {XMP_STANDARD_HEADER} from './jpeg-xmp-carriers.ts';
 import {writeIptcCarrier} from './jpeg-iptc-write.ts';
 import {replaceTiffThumbnail} from './jpeg-tiff-thumbnail.ts';
 import {writeXmpCarrier} from './jpeg-xmp-write.ts';
+import {XMP_NOTE_NAMESPACE, setSimplePropertyText} from './xmp-packet-edit.ts';
 import {assembleJpegUnitOutput} from './jpeg-edit-assemble.ts';
 import {
   asciiBytes,
@@ -41,6 +42,14 @@ import {
 import type {InsertEdit, MarkerEdit} from './jpeg-edit-support.ts';
 
 const EXIF_HEADER = new TextEncoder().encode('Exif\u0000\u0000');
+
+function md5HexUpper(bytes: Uint8Array): string {
+  let hex = '';
+  for (const byte of md5(bytes)) {
+    hex += byte.toString(16).toUpperCase().padStart(2, '0');
+  }
+  return hex;
+}
 
 export interface IndexedOperation {
   index: number;
@@ -430,19 +439,13 @@ export function executeJpegUnitEdits(
     }
   }
 
-  const processXmpCarrier = (
-    scope: string,
-    carrier: JpegUnitStructure['xmpCarriers'][number] | undefined,
-    ops: Array<IndexedOperation>
-  ): Result<void> => {
+  const xmpPacketOutputs = new Map<string, Uint8Array>();
+  const xmpChangedScopes = new Set<string>();
+  for (const carrier of structure.xmpCarriers) {
+    const ops = xmpOpsByScope.get(carrier.scope) ?? [];
     if (ops.length === 0) {
-      return ok(undefined);
-    }
-    if (!carrier) {
-      return errorResult(
-        'OPERATION_UNSUPPORTED',
-        `XMP carrier ${scope} does not exist.`
-      );
+      xmpPacketOutputs.set(carrier.scope, carrier.packetBytes);
+      continue;
     }
     const result = writeXmpCarrier({
       scope: carrier.scope,
@@ -463,37 +466,68 @@ export function executeJpegUnitEdits(
     for (const [opIndex, diagnostic] of result.value.operationErrors) {
       operationErrors.set(opIndex, diagnostic);
     }
-    if (!result.value.changed) {
-      return ok(undefined);
+    xmpPacketOutputs.set(carrier.scope, result.value.packetBytes);
+    if (result.value.changed) {
+      xmpChangedScopes.add(carrier.scope);
     }
-    if (carrier.kind === 'standard') {
-      const payload = concatBytes([
-        asciiBytes(XMP_STANDARD_HEADER),
-        result.value.packetBytes,
-      ]);
-      return setMarkerEdit(markerEdits, carrier.markerIndex!, {
-        kind: 'replace',
-        payload,
-      });
+  }
+  for (const carrier of structure.xmpCarriers) {
+    if (
+      carrier.kind !== 'photoshop-resource' ||
+      !carrier.photoshop ||
+      !xmpChangedScopes.has(carrier.scope)
+    ) {
+      continue;
     }
-    if (carrier.kind === 'photoshop-resource' && carrier.photoshop) {
-      setResourceUpdate(
-        resourceUpdates,
-        carrier.photoshop.scope,
-        carrier.photoshop.resourceIndex,
-        result.value.packetBytes
-      );
-      return ok(undefined);
+    setResourceUpdate(
+      resourceUpdates,
+      carrier.photoshop.scope,
+      carrier.photoshop.resourceIndex,
+      xmpPacketOutputs.get(carrier.scope)!
+    );
+  }
+  for (const carrier of structure.xmpCarriers) {
+    if (carrier.kind !== 'extended' || !xmpChangedScopes.has(carrier.scope)) {
+      continue;
     }
-    const guid = carrier.guid;
+    const packet = xmpPacketOutputs.get(carrier.scope)!;
+    const guid = md5HexUpper(packet);
     const oldIndexes = carrier.chunkMarkerIndexes;
-    if (!guid || !oldIndexes || oldIndexes.length === 0) {
+    if (!oldIndexes || oldIndexes.length === 0) {
       return errorResult(
         'XMP_EXTENDED_INVALID',
         'Extended XMP carrier has no chunk layout.'
       );
     }
-    const chunks = splitExtendedXmp(guid, result.value.packetBytes, 65_458);
+    const standard =
+      carrier.standardScope === undefined
+        ? undefined
+        : structure.xmpCarriers.find(
+            (candidate) =>
+              candidate.kind === 'standard' &&
+              candidate.scope === carrier.standardScope
+          );
+    if (!standard) {
+      return errorResult(
+        'XMP_EDIT_BLOCKED',
+        'Extended XMP has no standard packet to carry its GUID reference.'
+      );
+    }
+    const standardPacket =
+      xmpPacketOutputs.get(standard.scope) ?? standard.packetBytes;
+    const withReference = setSimplePropertyText(
+      standardPacket,
+      XMP_NOTE_NAMESPACE,
+      'HasExtendedXMP',
+      guid,
+      limits
+    );
+    if (!withReference.ok) {
+      return withReference;
+    }
+    xmpPacketOutputs.set(standard.scope, withReference.value);
+    xmpChangedScopes.add(standard.scope);
+    const chunks = splitExtendedXmp(guid, packet, 65_458);
     if (!chunks.ok) {
       return chunks;
     }
@@ -534,14 +568,21 @@ export function executeJpegUnitEdits(
         return set;
       }
     }
-    return ok(undefined);
-  };
-
+  }
   for (const carrier of structure.xmpCarriers) {
-    const ops = xmpOpsByScope.get(carrier.scope) ?? [];
-    const applied = processXmpCarrier(carrier.scope, carrier, ops);
-    if (!applied.ok) {
-      return applied;
+    if (carrier.kind !== 'standard' || !xmpChangedScopes.has(carrier.scope)) {
+      continue;
+    }
+    const payload = concatBytes([
+      asciiBytes(XMP_STANDARD_HEADER),
+      xmpPacketOutputs.get(carrier.scope)!,
+    ]);
+    const set = setMarkerEdit(markerEdits, carrier.markerIndex!, {
+      kind: 'replace',
+      payload,
+    });
+    if (!set.ok) {
+      return set;
     }
   }
 

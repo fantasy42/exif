@@ -26,6 +26,8 @@ import {XMP_NAMESPACES} from '../core/registry.ts';
 
 export type XmpWriteKind = 'standard' | 'extended' | 'photoshop-resource';
 
+export const XMP_NOTE_NAMESPACE = 'http://ns.adobe.com/xmp/note/';
+
 export const CANONICAL_PREFIXES: Readonly<Record<string, string>> = {
   [XMP_NAMESPACES.dc]: 'dc',
   [XMP_NAMESPACES.exif]: 'exif',
@@ -34,6 +36,7 @@ export const CANONICAL_PREFIXES: Readonly<Record<string, string>> = {
   [XMP_NAMESPACES.tiff]: 'tiff',
   [XMP_NAMESPACES.xmp]: 'xmp',
   [XMP_NAMESPACES.xmpMM]: 'xmpMM',
+  [XMP_NOTE_NAMESPACE]: 'xmpNote',
   [XMP_NAMESPACES.rdf]: 'rdf',
 };
 
