@@ -33,6 +33,8 @@ export default defineConfig({
     ],
   },
   run: {
-    cache: true,
+    // Cached package scripts receive a reduced environment; the verification
+    // tests require OPENSSL_PATH from the CI job.
+    cache: {scripts: false},
   },
 });

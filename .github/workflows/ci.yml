@@ -124,7 +124,7 @@ jobs:
         run: |
           sudo apt-get update
           curl -fsSL --retry 3 -o /tmp/msedge.deb "https://packages.microsoft.com/repos/edge/pool/main/m/microsoft-edge-stable/microsoft-edge-stable_${{ matrix.version }}-1_amd64.deb"
-          sudo apt-get install -y /tmp/msedge.deb || (sudo apt-get -f install -y && sudo apt-get install -y /tmp/msedge.deb)
+          sudo apt-get install -y --allow-downgrades /tmp/msedge.deb || (sudo apt-get -f install -y --allow-downgrades && sudo apt-get install -y --allow-downgrades /tmp/msedge.deb)
           echo "MSEDGE_BIN=/opt/microsoft/msedge/msedge" >> "$GITHUB_ENV"
       - name: Install Playwright Firefox 162.0.1
         if: matrix.kind == 'firefox-playwright'

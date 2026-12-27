@@ -7,6 +7,7 @@
     "test": "vp test",
     "bundle": "vpx ./src/bundle-cli.ts",
     "consumer": "vpx ./src/consumer-cli.ts",
+    "environment-probe": "node ./test/support/environment-probe.mjs",
     "fixtures": "vpx ./src/fixtures-cli.ts",
     "fixtures:build": "vpx ./src/fixtures-build.ts",
     "readers": "vpx ./src/readers-cli.ts",
