@@ -32,12 +32,27 @@ import {
   parseTiff,
 } from '../../src/codecs/exif-tiff.ts';
 import type {TiffDecodedValue} from '../../src/codecs/exif-tiff.ts';
+import type {JpegSpliceEdit} from '../../src/codecs/jpeg.ts';
 import {
   buildZip,
   parseZip,
   readZipEntry,
   rewriteZipEntries,
 } from '../../src/codecs/zip.ts';
+import {
+  JPEG_MARKER_APP1,
+  JPEG_MARKER_COM,
+  JPEG_MARKER_DHT,
+  JPEG_MARKER_DQT,
+  JPEG_MARKER_EOI,
+  JPEG_MARKER_SOF0,
+  JPEG_MARKER_SOF2,
+  JPEG_MARKER_SOI,
+  JPEG_MARKER_SOS,
+  encodeJpegSegment,
+  parseJpeg,
+  spliceJpeg,
+} from '../../src/codecs/jpeg.ts';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -52,6 +67,53 @@ function mulberry32(seed: number): () => number {
 
 function randomInt(rand: () => number, max: number): number {
   return Math.floor(rand() * max);
+}
+
+function randomBytes(rand: () => number, length: number): Uint8Array {
+  const output = new Uint8Array(length);
+  for (let index = 0; index < length; index += 1) {
+    output[index] = randomInt(rand, 256);
+  }
+  return output;
+}
+
+function concatBytes(parts: ReadonlyArray<Uint8Array>): Uint8Array {
+  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  const output = new Uint8Array(total);
+  let cursor = 0;
+  for (const part of parts) {
+    output.set(part, cursor);
+    cursor += part.byteLength;
+  }
+  return output;
+}
+
+function jpegSegment(
+  marker: number,
+  payload: Uint8Array,
+  fillBytes = 1
+): Uint8Array {
+  const encoded = encodeJpegSegment(marker, payload, fillBytes);
+  if (!encoded.ok) {
+    throw new Error(encoded.error.message);
+  }
+  return encoded.value;
+}
+
+function randomJpegScanData(rand: () => number): Uint8Array {
+  const output: Array<number> = [];
+  const length = 1 + randomInt(rand, 40);
+  for (let index = 0; index < length; index += 1) {
+    const roll = randomInt(rand, 10);
+    if (roll === 0) {
+      output.push(0xff, 0x00);
+    } else if (roll === 1) {
+      output.push(0xff, 0xd0 + randomInt(rand, 8));
+    } else {
+      output.push(randomInt(rand, 0xff));
+    }
+  }
+  return Uint8Array.from(output);
 }
 
 describe('seeded property checks', () => {
@@ -402,6 +464,174 @@ describe('seeded property checks', () => {
         const again = rational(reduced.numerator, reduced.denominator);
         expect(again).toEqual(reduced);
       }
+    }
+  });
+
+  test('random JPEG containers parse or fail safely and splicing preserves scans and tables', () => {
+    const rand = mulberry32(0x4a_50);
+    for (let iteration = 0; iteration < 200; iteration += 1) {
+      const input = randomBytes(rand, randomInt(rand, 80));
+      if (randomInt(rand, 2) === 0 && input.byteLength >= 2) {
+        input[0] = 0xff;
+        input[1] = JPEG_MARKER_SOI;
+      }
+      const parsed = parseJpeg(input);
+      if (parsed.ok) {
+        const noop = spliceJpeg(input, []);
+        expect(noop.ok).toBe(true);
+        if (noop.ok) {
+          expect(noop.value).toEqual(input);
+        }
+      }
+    }
+
+    for (let iteration = 0; iteration < 60; iteration += 1) {
+      const progressive = randomInt(rand, 2) === 0;
+      const metadataSegments: Array<{
+        marker: number;
+        payload: Uint8Array;
+        fillBytes: number;
+      }> = [];
+      const metadataCount = randomInt(rand, 5);
+      for (let index = 0; index < metadataCount; index += 1) {
+        metadataSegments.push({
+          marker: [0xe1, 0xe2, 0xe3, 0xed, 0xfe][randomInt(rand, 5)]!,
+          payload: randomBytes(rand, randomInt(rand, 40)),
+          fillBytes: 1 + randomInt(rand, 3),
+        });
+      }
+      const firstScanData = randomJpegScanData(rand);
+      const secondScanData = randomJpegScanData(rand);
+      const trailing = randomBytes(
+        rand,
+        randomInt(rand, 3) === 0 ? randomInt(rand, 8) : 0
+      );
+      const sofPayload = Uint8Array.of(8, 0, 2, 0, 3, 1, 1, 0x11, 0);
+      const parts: Array<Uint8Array> = [
+        Uint8Array.of(0xff, JPEG_MARKER_SOI),
+        ...metadataSegments.map((entry) =>
+          jpegSegment(entry.marker, entry.payload, entry.fillBytes)
+        ),
+        jpegSegment(JPEG_MARKER_DQT, Uint8Array.of(0, 1, 2)),
+        jpegSegment(
+          progressive ? JPEG_MARKER_SOF2 : JPEG_MARKER_SOF0,
+          sofPayload
+        ),
+        jpegSegment(JPEG_MARKER_DHT, Uint8Array.of(0, 1, 2)),
+        jpegSegment(JPEG_MARKER_SOS, Uint8Array.of(1, 1, 0, 0, 63, 0)),
+        firstScanData,
+      ];
+      if (progressive) {
+        parts.push(
+          jpegSegment(JPEG_MARKER_DHT, Uint8Array.of(3, 4, 5)),
+          jpegSegment(JPEG_MARKER_SOS, Uint8Array.of(1, 1, 0, 1, 63, 0)),
+          secondScanData
+        );
+      }
+      parts.push(Uint8Array.of(0xff, JPEG_MARKER_EOI), trailing);
+      const input = concatBytes(parts);
+      const parsed = parseJpeg(input);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) {
+        continue;
+      }
+      const structure = parsed.value;
+      expect(structure.frame.variant).toBe(
+        progressive ? 'progressive' : 'baseline'
+      );
+      const scansBefore = structure.scans.map((scan) =>
+        input.slice(scan.start, scan.end)
+      );
+      const expectedScans = progressive
+        ? [firstScanData, secondScanData]
+        : [firstScanData];
+      expect(scansBefore).toEqual(expectedScans);
+      expect(structure.trailing).toEqual(trailing);
+      const tableSegmentsBefore = structure.markers
+        .filter(
+          (marker) =>
+            marker.marker === JPEG_MARKER_DQT ||
+            marker.marker === JPEG_MARKER_DHT ||
+            marker.marker === JPEG_MARKER_SOF0 ||
+            marker.marker === JPEG_MARKER_SOF2
+        )
+        .map((marker) => ({
+          marker: marker.marker,
+          payload: marker.payload.slice(),
+        }));
+      const metadataMarkers = structure.markers
+        .map((marker, index) => ({marker, index}))
+        .filter(
+          (item) =>
+            item.marker.hasLength &&
+            (item.marker.marker === JPEG_MARKER_COM ||
+              (item.marker.marker >= 0xe0 && item.marker.marker <= 0xef))
+        );
+      const edits: Array<JpegSpliceEdit> = [];
+      let replacedIndex: number | undefined;
+      if (metadataMarkers.length > 0) {
+        const target =
+          metadataMarkers[randomInt(rand, metadataMarkers.length)]!;
+        replacedIndex = target.index;
+        edits.push({
+          op: 'replace',
+          index: target.index,
+          payload: randomBytes(rand, randomInt(rand, 30)),
+        });
+      }
+      const insertedPayload = randomBytes(rand, randomInt(rand, 30));
+      edits.push({
+        op: 'insert',
+        beforeIndex: structure.eoiMarkerIndex,
+        marker: JPEG_MARKER_COM,
+        payload: insertedPayload,
+      });
+      if (replacedIndex === undefined && metadataMarkers.length === 0) {
+        edits.push({
+          op: 'insert',
+          beforeIndex: structure.eoiMarkerIndex,
+          marker: JPEG_MARKER_APP1,
+          payload: randomBytes(rand, randomInt(rand, 10)),
+        });
+      }
+      const spliced = spliceJpeg(input, edits);
+      expect(spliced.ok).toBe(true);
+      if (!spliced.ok) {
+        continue;
+      }
+      const after = parseJpeg(spliced.value);
+      expect(after.ok).toBe(true);
+      if (!after.ok) {
+        continue;
+      }
+      const scansAfter = after.value.scans.map((scan) =>
+        spliced.value.slice(scan.start, scan.end)
+      );
+      expect(scansAfter).toEqual(scansBefore);
+      expect(after.value.trailing).toEqual(trailing);
+      const tableSegmentsAfter = after.value.markers
+        .filter(
+          (marker) =>
+            marker.marker === JPEG_MARKER_DQT ||
+            marker.marker === JPEG_MARKER_DHT ||
+            marker.marker === JPEG_MARKER_SOF0 ||
+            marker.marker === JPEG_MARKER_SOF2
+        )
+        .map((marker) => ({
+          marker: marker.marker,
+          payload: marker.payload,
+        }));
+      expect(tableSegmentsAfter).toEqual(tableSegmentsBefore);
+      expect(
+        after.value.markers.some(
+          (marker) =>
+            marker.marker === JPEG_MARKER_COM &&
+            marker.payload.every(
+              (byte, index) => byte === insertedPayload[index]
+            ) &&
+            marker.payload.byteLength === insertedPayload.byteLength
+        )
+      ).toBe(true);
     }
   });
 });
