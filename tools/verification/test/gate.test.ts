@@ -3,7 +3,13 @@ import type {
   Inspection,
 } from '../../../packages/library/src/core/model.ts';
 
-import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {join} from 'node:path';
 
 import {describe, expect, test} from 'vite-plus/test';
@@ -54,6 +60,19 @@ function acknowledgementCodes(plan: EditPlan): Array<string> {
         .map((effect) => effect.code)
     ),
   ];
+}
+
+function collectTypeScriptFiles(directory: string): Array<string> {
+  const files: Array<string> = [];
+  for (const entry of readdirSync(directory, {withFileTypes: true})) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectTypeScriptFiles(path));
+    } else if (entry.name.endsWith('.ts')) {
+      files.push(path);
+    }
+  }
+  return files;
 }
 
 describe('JPEG gate corpus', () => {
@@ -260,40 +279,8 @@ describe('JPEG gate corpus', () => {
   });
 });
 
-describe('JPEG gate documentation', () => {
-  test('matches the registry, capability matrix and documented effect codes', async () => {
-    const registryDoc = readFileSync(
-      join(REPOSITORY_ROOT, 'docs', 'tech-design', 'core', 'field-registry.md'),
-      'utf8'
-    );
-    const documentedFields = new Set(
-      [...registryDoc.matchAll(/^\| `([^`]+)`/gmu)].map((match) => match[1])
-    );
-    for (const fieldId of BASELINE_IMAGE_FIELD_IDS) {
-      expect(documentedFields.has(fieldId), fieldId).toBe(true);
-    }
-    const matrixDoc = readFileSync(
-      join(
-        REPOSITORY_ROOT,
-        'docs',
-        'tech-design',
-        'assurance',
-        'capability-matrix.md'
-      ),
-      'utf8'
-    );
-    const jpegRow = matrixDoc
-      .split(/\r?\n/u)
-      .find((line) => line.startsWith('| JPEG |'));
-    expect(jpegRow).toBeDefined();
-    expect(jpegRow).toContain('all 37');
-    expect(jpegRow).toContain(
-      '`technical.bitsPerChannel` is structural read-only'
-    );
-    expect(jpegRow).toContain('yes (APP11)');
-    expect(jpegRow).toContain('no native signature family');
-    expect(jpegRow).toContain('EXIF/IFD1/JFXX/MPF/C2PA previews');
-
+describe('JPEG gate public contract', () => {
+  test('exposes every baseline field capability from the tracked registry', async () => {
     const inspected = await inspect(fixtureBytes('jpeg-baseline-exif-rich'));
     expect(inspected.ok).toBe(true);
     if (inspected.ok) {
@@ -322,19 +309,15 @@ describe('JPEG gate documentation', () => {
         }
       }
     }
+  });
 
-    const dossier = readFileSync(
-      join(REPOSITORY_ROOT, 'docs', 'tech-design', 'formats', 'jpeg.md'),
-      'utf8'
-    );
-    for (const code of [
-      'COPY_REMAINS',
-      'INTERPRETATION_CHANGED',
-      'RESIDUE_REMOVED',
-      'MANIFEST_INVALIDATED',
-    ]) {
-      expect(dossier.includes(code), code).toBe(true);
-    }
+  test('verification sources do not read the local-only docs directory', () => {
+    const directory = join(REPOSITORY_ROOT, 'tools', 'verification');
+    const offenders = [
+      ...collectTypeScriptFiles(join(directory, 'src')),
+      ...collectTypeScriptFiles(join(directory, 'test')),
+    ].filter((file) => /['"]docs['"]/u.test(readFileSync(file, 'utf8')));
+    expect(offenders).toEqual([]);
   });
 });
 
