@@ -8,8 +8,8 @@ import {sha256Hex} from './sha256.ts';
 /**
  * Canonical-location ids depend on library version, subject, field and the
  * adapter's stable location string, never on byte offsets or input digests.
- * `part` distinguishes several atoms in the same location (for example a
- * language item) without exposing its display text in the id.
+ * `part` distinguishes atoms in the same location (for example a language
+ * item) without exposing its display text in the id.
  */
 export function makeOccurrenceId(
   subject: string,

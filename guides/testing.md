@@ -22,7 +22,8 @@ Tests follow layer and format ownership:
 
 ```text
 test/architecture.test.ts      cross-cutting import and entry isolation
-test/core/                     public contract, planning, values, properties
+test/core/                     public contract, planning, values
+test/properties/               cross-layer seeded property checks
 test/codecs/                   metadata-family engines
 test/image/                    shared image behavior when it needs direct coverage
 test/formats/<format>/         one adapter's behavior

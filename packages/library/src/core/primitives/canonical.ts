@@ -78,9 +78,8 @@ function canonicalValue(value: unknown, seen: Set<object>): string {
 
 /**
  * Canonical JSON for plan identity. Object keys are sorted by UTF-16 code unit;
- * arrays keep their order. `Uint8Array` values are represented as
- * `{"$bytes":"<base64>"}`; object properties whose value is `undefined` are
- * omitted, matching JSON object serialization.
+ * arrays keep their order. `Uint8Array` values become `{"$bytes":"<base64>"}`;
+ * object properties whose value is `undefined` are omitted, like JSON.
  */
 export function canonicalJson(value: unknown): string {
   return canonicalValue(value, new Set());

@@ -4,7 +4,6 @@ import {errorResult, ok} from '../../core/contracts/result.ts';
 import {DEFAULT_LIMITS} from '../../core/primitives/limits.ts';
 import {decodeAscii} from '../../core/values/index.ts';
 
-export const PHOTOSHOP_APP13_HEADER = 'Photoshop 3.0\u0000';
 export const IPTC_IIM_RESOURCE_ID = 0x04_04;
 export const PHOTOSHOP_THUMBNAIL_RESOURCE_ID = 0x04_0c;
 
