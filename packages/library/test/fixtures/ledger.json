@@ -94,6 +94,23 @@
       ]
     },
     {
+      "id": "jpeg-restart-progressive",
+      "path": "files/jpeg-restart-progressive.jpg",
+      "source": "tools/verification/src/fixtures-build.ts with tools/verification/python/make_base_images.py; Pillow 13.0.0 progressive JPEG with restart_marker_blocks=1 and ExifTool 13.69 metadata",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "7d4a51acc7f1882aeac7f898f67d9f30a569c1c49866a5e7e85954306e8333d3",
+      "format": "jpeg",
+      "variant": "jpeg-1-progressive-8bit-huffman-restart",
+      "producer": "Pillow 13.0.0 + ExifTool 13.69",
+      "synthetic": true,
+      "exercises": [
+        "Pillow progressive 8-bit Huffman JPEG, 128x96, DRI restart interval and RST markers in every scan",
+        "EXIF Make/Model/Software/Orientation/UserComment and XMP description metadata",
+        "ten scans with restart markers; edits preserve DRI, scan bytes and tables"
+      ]
+    },
+    {
       "id": "jpeg-baseline-conflicting-copies",
       "path": "files/jpeg-baseline-conflicting-copies.jpg",
       "source": "tools/verification/src/fixtures-build.ts; Pillow 13.0.0 base image, ExifTool 13.69 writes EXIF, XMP, IPTC and COM with conflicting values and embeds an EXIF-bearing IFD1 thumbnail",
@@ -293,6 +310,74 @@
         "Photoshop APP13 IPTC duplicate byline and DateCreated/TimeCreated, thumbnail preview, EXIF and XMP resources, digest and unknown resource",
         "repeated COM segments including invalid non-ASCII bytes",
         "Adobe APP14, unknown APP3 and unreferenced trailing bytes after MPF-referenced images"
+      ]
+    },
+    {
+      "id": "jpeg-field-matrix",
+      "generator": "jpegFieldMatrix",
+      "source": "test/support/jpeg-write-matrix.ts, deterministic metadata matrix over jpeg-baseline-plain.jpg",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "ce31818fed14ff3a65f88003792fd165aa817872cda25d73fda14b70dafdb3e7",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-field-matrix",
+      "producer": "library test fixture generator 1",
+      "synthetic": true,
+      "exercises": [
+        "every registry XMP mapping for the baseline image fields in root and JFXX preview copies",
+        "preview IPTC datasets and preview COM segment as same-subject copies",
+        "all 37 baseline fields have a writable or structural home in the ledger corpus"
+      ]
+    },
+    {
+      "id": "jpeg-multi-chunk-icc",
+      "generator": "jpegMultiChunkIcc",
+      "source": "test/support/jpeg-inspection-fixtures.ts, jpeg-baseline-exif-rich.jpg with the sRGB ICC profile split across two APP2 chunks",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "71a7ed5944c09bb4636ee80db86820b2aa083585a52dda816a48b91fb9d33984",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-multi-chunk-icc",
+      "producer": "library test fixture generator 1",
+      "synthetic": true,
+      "exercises": [
+        "sRGB ICC profile in two contiguous APP2 ICC_PROFILE chunks with sequence 1 and 2 of 2",
+        "ICC profile reassembly and description read from the tag table",
+        "clean retains both chunks by default and stripInterpretation removes the whole profile"
+      ]
+    },
+    {
+      "id": "jpeg-invalid-unknown-values",
+      "generator": "jpegInvalidUnknownValues",
+      "source": "test/support/jpeg-inspection-fixtures.ts, jpeg-baseline-plain.jpg with invalid and unknown EXIF/XMP/IPTC values",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "67793103dd8080af54f83b6b7608c2aa32499df0d39751358656bf091a5e0334",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-invalid-unknown",
+      "producer": "library test fixture generator 1",
+      "synthetic": true,
+      "exercises": [
+        "unknown EXIF tag and unknown code values for orientation, white balance, metering, scene type and color space",
+        "invalid EXIF dates, incomplete GPS coordinate without reference and invalid XMP code text",
+        "unknown private XMP property and unknown IPTC dataset kept as raw entries with diagnostics"
+      ]
+    },
+    {
+      "id": "jpeg-adversarial-structures",
+      "generator": "jpegAdversarialStructures",
+      "source": "test/support/jpeg-inspection-fixtures.ts, jpeg-baseline-plain.jpg with a cyclic EXIF IFD, DTD/entity XMP packet and oversized APP11 JUMBF box",
+      "license": "MIT (repository-authored test data)",
+      "permission": "Repository-authored; no personal or third-party content",
+      "sha256": "d94f178c47bfeb93fd2f2281219d98adf01fb5b0668bd4fda93471ff51ef24a1",
+      "format": "jpeg",
+      "variant": "jpeg-1-baseline-8bit-huffman-adversarial",
+      "producer": "library test fixture generator 1",
+      "synthetic": true,
+      "exercises": [
+        "cyclic EXIF next-IFD pointer and malformed TIFF graph inside an optional APP1",
+        "XMP packet with a DTD and external entity is rejected without resolution or fetch",
+        "oversized APP11 JUMBF box declaration stays a bounded entry diagnostic and the scans remain readable"
       ]
     },
     {

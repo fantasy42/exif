@@ -51,6 +51,15 @@ function main(): void {
         'jpeg-baseline-exif-rich.jpg'
       )
     ).toString('base64');
+    const signedFixtureBase64 = readFileSync(
+      join(
+        LIBRARY_DIRECTORY,
+        'test',
+        'fixtures',
+        'files',
+        'jpeg-c2pa-ai-claim.jpg'
+      )
+    ).toString('base64');
     const packDestination = join(tempRoot, 'pack');
     mkdirSync(packDestination);
     run(
@@ -114,6 +123,7 @@ function main(): void {
         "import * as documents from 'library/documents';",
         "const expected = ['applyPlan', 'inspect', 'planClean', 'planEdit'];",
         `const fixture = new Uint8Array(Buffer.from('${fixtureBase64}', 'base64'));`,
+        `const signedFixture = new Uint8Array(Buffer.from('${signedFixtureBase64}', 'base64'));`,
         'for (const [name, entry] of Object.entries({root, images, documents})) {',
         '  assert.deepStrictEqual(Object.keys(entry).sort(), expected, name);',
         '  for (const key of expected) assert.equal(typeof entry[key], "function", name + key);',
@@ -137,6 +147,19 @@ function main(): void {
         '  assert.equal(cleanedPlan.ok, true, name + " jpeg clean plan");',
         '  const cleaned = await entry.applyPlan(fixture, cleanedPlan.value);',
         '  assert.equal(cleaned.ok, true, name + " jpeg clean apply");',
+        '  const signedInspection = await entry.inspect(signedFixture);',
+        '  assert.equal(signedInspection.ok, true, name + " c2pa inspect");',
+        '  assert.equal(signedInspection.value.proofs.length, 1, name + " c2pa proof");',
+        '  assert.equal(signedInspection.value.proofs[0].format, "c2pa", name + " c2pa format");',
+        '  assert.equal(signedInspection.value.proofs[0].verification, "not-performed", name + " c2pa verification");',
+        '  const signedPlan = await entry.planClean(signedFixture);',
+        '  assert.equal(signedPlan.ok, true, name + " c2pa clean plan");',
+        '  const signedAcks = [...new Set(signedPlan.value.effects.filter((effect) => effect.requiresAcknowledgement).map((effect) => effect.code))];',
+        '  const signedClean = await entry.applyPlan(signedFixture, signedPlan.value, signedAcks.length === 0 ? undefined : {acknowledged: signedAcks});',
+        '  assert.equal(signedClean.ok, true, name + " c2pa clean apply");',
+        '  const signedAfter = await entry.inspect(signedClean.value.output);',
+        '  assert.equal(signedAfter.ok, true, name + " c2pa re-inspect");',
+        '  assert.equal(signedAfter.value.proofs.length, 0, name + " c2pa removed");',
         String.raw`  const pdf = new Uint8Array(Buffer.from("%PDF-1.7\n"));`,
         '  const pdfResult = await entry.inspect(pdf);',
         '  assert.equal(pdfResult.ok, false, name + " no document capability");',
@@ -152,6 +175,7 @@ function main(): void {
         "const documents = require('library/documents');",
         "const expected = ['applyPlan', 'inspect', 'planClean', 'planEdit'];",
         `const fixture = new Uint8Array(Buffer.from('${fixtureBase64}', 'base64'));`,
+        `const signedFixture = new Uint8Array(Buffer.from('${signedFixtureBase64}', 'base64'));`,
         '(async () => {',
         '  for (const [name, entry] of Object.entries({root, images, documents})) {',
         '    assert.deepStrictEqual(Object.keys(entry).sort(), expected, name);',
@@ -176,6 +200,19 @@ function main(): void {
         '    assert.equal(cleanedPlan.ok, true, name + " jpeg clean plan");',
         '    const cleaned = await entry.applyPlan(fixture, cleanedPlan.value);',
         '    assert.equal(cleaned.ok, true, name + " jpeg clean apply");',
+        '    const signedInspection = await entry.inspect(signedFixture);',
+        '    assert.equal(signedInspection.ok, true, name + " c2pa inspect");',
+        '    assert.equal(signedInspection.value.proofs.length, 1, name + " c2pa proof");',
+        '    assert.equal(signedInspection.value.proofs[0].format, "c2pa", name + " c2pa format");',
+        '    assert.equal(signedInspection.value.proofs[0].verification, "not-performed", name + " c2pa verification");',
+        '    const signedPlan = await entry.planClean(signedFixture);',
+        '    assert.equal(signedPlan.ok, true, name + " c2pa clean plan");',
+        '    const signedAcks = [...new Set(signedPlan.value.effects.filter((effect) => effect.requiresAcknowledgement).map((effect) => effect.code))];',
+        '    const signedClean = await entry.applyPlan(signedFixture, signedPlan.value, signedAcks.length === 0 ? undefined : {acknowledged: signedAcks});',
+        '    assert.equal(signedClean.ok, true, name + " c2pa clean apply");',
+        '    const signedAfter = await entry.inspect(signedClean.value.output);',
+        '    assert.equal(signedAfter.ok, true, name + " c2pa re-inspect");',
+        '    assert.equal(signedAfter.value.proofs.length, 0, name + " c2pa removed");',
         '  }',
         '})().catch((error) => {',
         '  console.error(error);',
@@ -268,6 +305,7 @@ function main(): void {
           esm: true,
           cjs: true,
           types: true,
+          c2pa: true,
           node: process.version,
           typescript: typescriptVersion,
         },

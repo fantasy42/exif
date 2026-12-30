@@ -2,17 +2,26 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 
 import {buildTiff, encodeTiffNumbers} from '../../src/codecs/exif-tiff.ts';
+import {
+  encodeTiffAscii,
+  encodeTiffRationals,
+} from '../../src/codecs/exif-tiff-values.ts';
 import {parseJpeg, spliceJpeg} from '../../src/codecs/jpeg.ts';
 import {
   JPEG_MARKER_APP1,
   JPEG_MARKER_APP2,
+  JPEG_MARKER_APP13,
 } from '../../src/codecs/jpeg-types.ts';
 import {
+  IPTC_IIM_RESOURCE_ID,
+  PHOTOSHOP_APP13_HEADER,
   serializeIptcIim,
   serializePhotoshopIrb,
   withIptcUtf8Declaration,
 } from '../../src/codecs/iptc-photoshop.ts';
 import {buildXmpPacket, splitExtendedXmp} from '../../src/codecs/xmp.ts';
+import {XMP_NAMESPACES} from '../../src/core/registry.ts';
+import {buildMetadataMatrixFixture} from './jpeg-write-matrix.ts';
 import {buildSliceJpeg} from './jpeg-slice.ts';
 
 const FIXTURE_FILES = join(import.meta.dirname, '..', 'fixtures', 'files');
@@ -404,6 +413,321 @@ export function buildMalformedExifFixture(): Uint8Array {
   corrupted[tiffStart + 2] = 0;
   corrupted[tiffStart + 3] = 0;
   return corrupted;
+}
+
+export function buildMultiChunkIccFixture(): Uint8Array {
+  const base = fixtureBytes('jpeg-baseline-exif-rich.jpg');
+  const parsed = parseJpeg(base);
+  if (!parsed.ok) {
+    throw new Error(parsed.error.message);
+  }
+  const iccIndex = parsed.value.markers.findIndex(
+    (marker) =>
+      marker.marker === JPEG_MARKER_APP2 &&
+      marker.hasLength &&
+      marker.payload.byteLength > 14 &&
+      new TextDecoder().decode(marker.payload.subarray(0, 12)) ===
+        'ICC_PROFILE\0'
+  );
+  if (iccIndex < 0) {
+    throw new Error('Rich fixture has no ICC_PROFILE APP2 marker.');
+  }
+  const icc = parsed.value.markers[iccIndex]!;
+  const header = icc.payload.subarray(0, 12);
+  const data = icc.payload.subarray(14);
+  const half = Math.max(1, Math.floor(data.byteLength / 2));
+  const firstPayload = concat([
+    header,
+    Uint8Array.of(1, 2),
+    data.subarray(0, half),
+  ]);
+  const secondPayload = concat([
+    header,
+    Uint8Array.of(2, 2),
+    data.subarray(half),
+  ]);
+  const firstPass = spliceJpeg(base, [
+    {op: 'replace', index: iccIndex, payload: firstPayload},
+  ]);
+  if (!firstPass.ok) {
+    throw new Error(firstPass.error.message);
+  }
+  const reparsed = parseJpeg(firstPass.value);
+  if (!reparsed.ok) {
+    throw new Error(reparsed.error.message);
+  }
+  const firstIndex = reparsed.value.markers.findIndex(
+    (marker) =>
+      marker.marker === JPEG_MARKER_APP2 &&
+      marker.hasLength &&
+      marker.payload.byteLength > 14 &&
+      marker.payload[12] === 1 &&
+      marker.payload[13] === 2
+  );
+  if (firstIndex < 0) {
+    throw new Error('Split ICC first chunk was not found.');
+  }
+  const secondPass = spliceJpeg(firstPass.value, [
+    {
+      op: 'insert',
+      beforeIndex: firstIndex + 1,
+      marker: JPEG_MARKER_APP2,
+      payload: secondPayload,
+    },
+  ]);
+  if (!secondPass.ok) {
+    throw new Error(secondPass.error.message);
+  }
+  return secondPass.value;
+}
+
+function encodeAscii(value: string): Uint8Array {
+  const encoded = encodeTiffAscii(value);
+  if (!encoded.ok) {
+    throw new Error(encoded.error.message);
+  }
+  return encoded.value;
+}
+
+function encodeNumbers(
+  type: number,
+  values: ReadonlyArray<number>
+): Uint8Array {
+  const encoded = encodeTiffNumbers(type, values, 'little');
+  if (!encoded.ok) {
+    throw new Error(encoded.error.message);
+  }
+  return encoded.value;
+}
+
+function encodeRationals(
+  values: ReadonlyArray<{numerator: number; denominator: number}>
+): Uint8Array {
+  const encoded = encodeTiffRationals(values, false, 'little');
+  if (!encoded.ok) {
+    throw new Error(encoded.error.message);
+  }
+  return encoded.value;
+}
+
+export function buildInvalidUnknownFixture(): Uint8Array {
+  const base = fixtureBytes('jpeg-baseline-plain.jpg');
+  const parsedBase = parseJpeg(base);
+  if (!parsedBase.ok) {
+    throw new Error(parsedBase.error.message);
+  }
+  const sosIndex = parsedBase.value.markers.findIndex(
+    (marker) => marker.marker === 0xda
+  );
+  if (sosIndex < 0) {
+    throw new Error('Base JPEG has no SOS marker.');
+  }
+  const tiff = buildTiff({
+    entries: [
+      {
+        tag: 0x01_0f,
+        type: 2,
+        valueBytes: encodeAscii('Invalid Unknown Camera'),
+      },
+      {tag: 0x01_10, type: 2, valueBytes: encodeAscii('IU-1')},
+      {tag: 0x01_12, type: 3, valueBytes: encodeNumbers(3, [99])},
+      {tag: 0x01_31, type: 2, valueBytes: encodeAscii('Invalid Fixture Tool')},
+      {tag: 0x01_32, type: 2, valueBytes: encodeAscii('not-a-date')},
+      {
+        tag: 0xc1_23,
+        type: 2,
+        valueBytes: encodeAscii('Unknown private tag token'),
+      },
+    ],
+    children: [
+      {
+        tag: 0x87_69,
+        ifd: {
+          entries: [
+            {
+              tag: 0xa4_03,
+              type: 3,
+              valueBytes: encodeNumbers(3, [77]),
+            },
+            {
+              tag: 0x92_07,
+              type: 3,
+              valueBytes: encodeNumbers(3, [255]),
+            },
+            {
+              tag: 0xa3_01,
+              type: 1,
+              valueBytes: encodeNumbers(1, [7]),
+            },
+            {
+              tag: 0xa0_01,
+              type: 3,
+              valueBytes: encodeNumbers(3, [999]),
+            },
+            {
+              tag: 0x90_03,
+              type: 2,
+              valueBytes: encodeAscii('2024:99:99 25:61:61'),
+            },
+            {
+              tag: 0x92_86,
+              type: 7,
+              valueBytes: concat([
+                encoder.encode('ASCII\0\0\0'),
+                ascii('Invalid fixture comment'),
+              ]),
+            },
+          ],
+        },
+      },
+      {
+        tag: 0x88_25,
+        ifd: {
+          entries: [
+            {
+              tag: 0x00_02,
+              type: 5,
+              valueBytes: encodeRationals([
+                {numerator: 48, denominator: 1},
+                {numerator: 51, denominator: 1},
+                {numerator: 29, denominator: 1},
+              ]),
+            },
+          ],
+        },
+      },
+    ],
+  });
+  if (!tiff.ok) {
+    throw new Error(tiff.error.message);
+  }
+  const exifPayload = concat([encoder.encode('Exif\0\0'), tiff.value]);
+  const xmp = buildXmpPacket([
+    {
+      prefix: 'exif',
+      namespaceUri: XMP_NAMESPACES.exif,
+      localName: 'WhiteBalance',
+      kind: 'simple',
+      text: 'Nonstandard prose',
+    },
+    {
+      prefix: 'xmp',
+      namespaceUri: XMP_NAMESPACES.xmp,
+      localName: 'UnknownCustomProperty',
+      kind: 'simple',
+      text: 'Unknown XMP token',
+    },
+  ]);
+  if (!xmp.ok) {
+    throw new Error(xmp.error.message);
+  }
+  const iptc = serializeIptcIim([
+    {record: 2, dataset: 120, data: ascii('Known caption')},
+    {record: 2, dataset: 199, data: ascii('UNKNOWN-IPTC-DATASET')},
+  ]);
+  if (!iptc.ok) {
+    throw new Error(iptc.error.message);
+  }
+  const irb = serializePhotoshopIrb([
+    {id: IPTC_IIM_RESOURCE_ID, name: '', data: iptc.value},
+  ]);
+  if (!irb.ok) {
+    throw new Error(irb.error.message);
+  }
+  const inserted = spliceJpeg(base, [
+    {
+      op: 'insert',
+      beforeIndex: sosIndex,
+      marker: JPEG_MARKER_APP1,
+      payload: exifPayload,
+    },
+    {
+      op: 'insert',
+      beforeIndex: sosIndex,
+      marker: JPEG_MARKER_APP1,
+      payload: concat([
+        encoder.encode('http://ns.adobe.com/xap/1.0/\0'),
+        xmp.value,
+      ]),
+    },
+    {
+      op: 'insert',
+      beforeIndex: sosIndex,
+      marker: JPEG_MARKER_APP13,
+      payload: concat([encoder.encode(PHOTOSHOP_APP13_HEADER), irb.value]),
+    },
+  ]);
+  if (!inserted.ok) {
+    throw new Error(inserted.error.message);
+  }
+  return inserted.value;
+}
+
+export function buildAdversarialFixture(): Uint8Array {
+  const base = fixtureBytes('jpeg-baseline-plain.jpg');
+  const parsedBase = parseJpeg(base);
+  if (!parsedBase.ok) {
+    throw new Error(parsedBase.error.message);
+  }
+  const sosIndex = parsedBase.value.markers.findIndex(
+    (marker) => marker.marker === 0xda
+  );
+  if (sosIndex < 0) {
+    throw new Error('Base JPEG has no SOS marker.');
+  }
+  const cyclicTiff = new Uint8Array(26);
+  const view = new DataView(cyclicTiff.buffer);
+  cyclicTiff[0] = 0x49;
+  cyclicTiff[1] = 0x49;
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+  view.setUint16(8, 1, true);
+  view.setUint16(10, 0x01_0f, true);
+  view.setUint16(12, 2, true);
+  view.setUint32(14, 4, true);
+  cyclicTiff.set(encoder.encode('ABC\0'), 18);
+  view.setUint32(22, 8, true);
+  const dtdPacket = encoder.encode(
+    [
+      '<?xml version="1.0"?>',
+      '<!DOCTYPE x [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>',
+      '<x:xmpmeta xmlns:x="adobe:ns:meta/">',
+      '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">',
+      '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">',
+      '<dc:description>&xxe;</dc:description>',
+      '</rdf:Description></rdf:RDF></x:xmpmeta>',
+    ].join('')
+  );
+  const fakeJumbf = new Uint8Array(24);
+  const jumbfView = new DataView(fakeJumbf.buffer);
+  jumbfView.setUint32(0, 0xff_ff_ff_ff, false);
+  fakeJumbf.set(encoder.encode('jumb'), 4);
+  const inserted = spliceJpeg(base, [
+    {
+      op: 'insert',
+      beforeIndex: sosIndex,
+      marker: JPEG_MARKER_APP1,
+      payload: concat([encoder.encode('Exif\0\0'), cyclicTiff]),
+    },
+    {
+      op: 'insert',
+      beforeIndex: sosIndex,
+      marker: JPEG_MARKER_APP1,
+      payload: concat([
+        encoder.encode('http://ns.adobe.com/xap/1.0/\0'),
+        dtdPacket,
+      ]),
+    },
+    {op: 'insert', beforeIndex: sosIndex, marker: 0xeb, payload: fakeJumbf},
+  ]);
+  if (!inserted.ok) {
+    throw new Error(inserted.error.message);
+  }
+  return inserted.value;
+}
+
+export function buildFieldMatrixFixture(): Uint8Array {
+  return buildMetadataMatrixFixture(fixtureBytes('jpeg-baseline-plain.jpg'));
 }
 
 export function buildMalformedOptionalFamiliesFixture(): Uint8Array {

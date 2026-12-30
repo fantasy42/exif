@@ -1068,6 +1068,198 @@ describe('JPEG inspection', () => {
     expect(clean.ok).toBe(true);
   });
 
+  test('reads a progressive restart-coded fixture with DRI and RST markers', () => {
+    const bytes = fixtureBytes('jpeg-restart-progressive');
+    const parsed = parseJpeg(bytes);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    expect(
+      parsed.value.markers.filter((marker) => marker.marker === 0xdd)
+    ).toHaveLength(1);
+    expect(parsed.value.scans).toHaveLength(10);
+    expect(
+      parsed.value.scans.every((scan) => scan.restartMarkerCount > 0)
+    ).toBe(true);
+    expect(
+      parsed.value.markers.filter((marker) => marker.marker === 0xc2)
+    ).toHaveLength(1);
+    const inspected = inspectJpeg(bytes);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const fields = inspected.value.subjects[0]!.fields;
+    expect(
+      fields.find((field) => field.field === 'camera.make')?.occurrences
+    ).toMatchObject([{value: {kind: 'text', text: 'Restart Camera Co.'}}]);
+    expect(
+      fields.find((field) => field.field === 'comment')?.occurrences
+    ).toMatchObject([{value: {kind: 'text', text: 'Restart scan comment'}}]);
+    expect(
+      fields.find((field) => field.field === 'description')?.occurrences
+    ).toMatchObject([
+      {value: {kind: 'text', text: 'Restart progressive description'}},
+    ]);
+  });
+
+  test('reassembles a two-chunk ICC profile into one profile entry', () => {
+    const bytes = fixtureBytes('jpeg-multi-chunk-icc');
+    const parsed = parseJpeg(bytes);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    const chunks = parsed.value.markers.filter(
+      (marker) =>
+        marker.marker === 0xe2 &&
+        marker.hasLength &&
+        new TextDecoder().decode(marker.payload.subarray(0, 12)) ===
+          'ICC_PROFILE\0'
+    );
+    expect(chunks).toHaveLength(2);
+    expect(chunks.map((chunk) => chunk.payload[12])).toEqual([1, 2]);
+    expect(chunks.map((chunk) => chunk.payload[13])).toEqual([2, 2]);
+    const inspected = inspectJpeg(bytes);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const profiles = inspected.value.entries.filter(
+      (entry) => entry.key === 'icc:profile'
+    );
+    expect(profiles).toHaveLength(1);
+    expect(profiles[0]?.scope).toBe('jpeg:app2:icc:1');
+    expect(profiles[0]?.role).toBe('interpretation');
+    expect(profiles[0]?.raw.bytes?.byteLength).toBe(588);
+  });
+
+  test('reports invalid and unknown values with state, diagnostics and raw entries', () => {
+    const inspected = inspectFixture('jpeg-invalid-unknown-values');
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const inspection = inspected.value;
+    const entries = new Map(
+      inspection.entries.map((entry) => [entry.key, entry])
+    );
+    expect(entries.get('exif:IFD0/0xC123')?.raw.text).toBe(
+      'Unknown private tag token'
+    );
+    expect(
+      entries.get('xmp:http://ns.adobe.com/xap/1.0/|UnknownCustomProperty')?.raw
+        .data
+    ).toBe('Unknown XMP token');
+    expect(entries.get('iptc:2:199')?.raw.data).toEqual({
+      record: 2,
+      dataset: 199,
+    });
+    expect(new TextDecoder().decode(entries.get('iptc:2:199')?.raw.bytes)).toBe(
+      'UNKNOWN-IPTC-DATASET'
+    );
+    const fields = inspection.subjects[0]!.fields;
+    const whiteBalance = fields.find(
+      (field) => field.field === 'exposure.whiteBalance'
+    );
+    expect(
+      whiteBalance?.occurrences.find((occurrence) =>
+        occurrence.scope.includes('xmp')
+      )
+    ).toMatchObject({state: 'invalid', value: null});
+    expect(
+      fields.find((field) => field.field === 'date.modified')?.occurrences
+    ).toMatchObject([{state: 'invalid', value: null}]);
+    expect(
+      fields.find((field) => field.field === 'gps.latitude')?.occurrences
+    ).toMatchObject([{state: 'incomplete', value: null}]);
+    expect(
+      fields.find((field) => field.field === 'technical.orientation')
+        ?.occurrences
+    ).toMatchObject([{state: 'known', value: {kind: 'code', code: '99'}}]);
+    const diagnosticCodes = new Set(
+      inspection.entries.flatMap((entry) =>
+        entry.diagnostics.map((diagnostic) => diagnostic.code)
+      )
+    );
+    expect(diagnosticCodes.has('EXIF_DATE_INVALID')).toBe(true);
+    expect(diagnosticCodes.has('COORDINATE_COMPANION_MISSING')).toBe(true);
+    expect(diagnosticCodes.has('VALUE_INVALID')).toBe(true);
+  });
+
+  test('keeps adversarial optional carriers bounded and readable', () => {
+    const bytes = fixtureBytes('jpeg-adversarial-structures');
+    const inspected = inspectJpeg(bytes);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    expect(inspected.value.proofs).toEqual([]);
+    expect(
+      inspected.value.subjects[0]!.fields.map((field) => field.field)
+    ).toEqual(['technical.bitsPerChannel']);
+    const entryKeys = inspected.value.entries.map((entry) => entry.key);
+    expect(entryKeys).toContain('exif:block');
+    expect(entryKeys).toContain('xmp:packet');
+    expect(entryKeys).toContain('container:APP11');
+    const diagnosticCodes = new Set(
+      inspected.value.entries.flatMap((entry) =>
+        entry.diagnostics.map((diagnostic) => diagnostic.code)
+      )
+    );
+    expect(diagnosticCodes.has('TIFF_INVALID')).toBe(true);
+    expect(diagnosticCodes.has('XML_DTD_FORBIDDEN')).toBe(true);
+    expect(sha256Hex(bytes)).toBe(
+      sha256Hex(fixtureBytes('jpeg-adversarial-structures'))
+    );
+  });
+
+  test('reads every baseline field and copy through the field matrix fixture', () => {
+    const inspected = inspectFixture('jpeg-field-matrix');
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) {
+      return;
+    }
+    const fields = inspected.value.subjects[0]!.fields;
+    const fieldIds = new Set(fields.map((field) => field.field));
+    for (const fieldId of BASELINE_IMAGE_FIELD_IDS) {
+      if (fieldId === 'gps.date' || fieldId === 'gps.time') {
+        continue;
+      }
+      expect(fieldIds.has(fieldId), fieldId).toBe(true);
+    }
+    const occurrences = fields.flatMap((field) => field.occurrences);
+    expect(
+      occurrences.some((occurrence) =>
+        occurrence.scope.includes('jpeg:app0:jfxx:1/preview/jpeg:app1:xmp:1')
+      )
+    ).toBe(true);
+    expect(
+      fields
+        .find((field) => field.field === 'camera.make')
+        ?.occurrences.map((occurrence) => occurrence.scope)
+    ).toEqual(['jpeg:app0:jfxx:1/preview/jpeg:app1:xmp:1', 'jpeg:app1:xmp:1']);
+    expect(
+      fields
+        .find((field) => field.field === 'comment')
+        ?.occurrences.map((occurrence) => occurrence.scope)
+    ).toEqual([
+      'jpeg:app0:jfxx:1/preview/jpeg:app1:xmp:1',
+      'jpeg:app0:jfxx:1/preview/jpeg:com:1',
+      'jpeg:app1:xmp:1',
+    ]);
+    expect(
+      fields
+        .find((field) => field.field === 'description')
+        ?.occurrences.map((occurrence) => occurrence.scope)
+    ).toEqual([
+      'jpeg:app0:jfxx:1/preview/jpeg:app1:xmp:1',
+      'jpeg:app0:jfxx:1/preview/jpeg:app13:photoshop:1/iptc/0',
+      'jpeg:app1:xmp:1',
+    ]);
+  });
+
   test('propagates supported-variant rejection as a fatal result', () => {
     const result = inspectJpeg(Uint8Array.of(0xff, 0x0a, 0));
     expect(result.ok).toBe(false);

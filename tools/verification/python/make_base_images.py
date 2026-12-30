@@ -67,6 +67,16 @@ def main() -> None:
         progressive=False,
         dpi=(72, 72),
     )
+    pattern(128, 96).save(
+        os.path.join(output, "base-pillow-restart.jpg"),
+        "JPEG",
+        quality=82,
+        subsampling=2,
+        optimize=False,
+        progressive=True,
+        restart_marker_blocks=1,
+        dpi=(72, 72),
+    )
     with open(os.path.join(output, "srgb-profile.icc"), "wb") as handle:
         handle.write(profile)
 

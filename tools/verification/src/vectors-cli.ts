@@ -7,7 +7,14 @@ import type {
 
 import {deepStrictEqual} from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {createServer} from 'node:http';
 import {createServer as createNetServer} from 'node:net';
 import {stripTypeScriptTypes} from 'node:module';
@@ -22,9 +29,12 @@ import {errorMessage, isJsonObject, isJsonValue, parseJson} from './json.ts';
 import {PINNED_RUNTIMES} from './pins.ts';
 import {decodeWithSharp} from './readers.ts';
 import {
+  OUTPUT_CASES,
+  OUTPUT_FIXTURE_IDS,
   PIXEL_FIXTURE_IDS,
   VECTORS,
   VECTOR_FIXTURE_IDS,
+  runOutputCases,
   runVectors,
 } from './shared/vectors.ts';
 
@@ -51,6 +61,12 @@ interface BrowserResult {
   name: BrowserName;
   version: string;
   canvas: {[key: string]: CanvasDecode};
+  outputs: {[key: string]: OutputDecode};
+}
+
+interface OutputDecode {
+  sha256: string;
+  pixels: CanvasDecode;
 }
 
 interface RouteFulfill {
@@ -111,7 +127,11 @@ function loadFixtureData(): {
   }
   const fixtureHex: {[key: string]: string} = {};
   const fixturePaths: {[key: string]: string} = {};
-  const ids = new Set<string>([...VECTOR_FIXTURE_IDS, ...PIXEL_FIXTURE_IDS]);
+  const ids = new Set<string>([
+    ...VECTOR_FIXTURE_IDS,
+    ...PIXEL_FIXTURE_IDS,
+    ...OUTPUT_FIXTURE_IDS,
+  ]);
   for (const id of ids) {
     const fixture = loaded.fixtures.find((item) => item.record.id === id);
     if (!fixture) {
@@ -199,7 +219,7 @@ function browserPageHtml(fixtureHex: {[key: string]: string}): string {
     "import * as root from '/dist/index.js';",
     "import * as images from '/dist/images.js';",
     "import * as documents from '/dist/documents.js';",
-    "import {runVectors} from '/harness/vectors.js';",
+    "import {runOutputCases, runVectors} from '/harness/vectors.js';",
     'async function decodePixels(bytes) {',
     "  const blob = new Blob([bytes], {type: 'image/jpeg'});",
     "  const bitmap = await createImageBitmap(blob, {imageOrientation: 'none'});",
@@ -221,6 +241,12 @@ function browserPageHtml(fixtureHex: {[key: string]: string}): string {
     '  for (const byte of digest) hex += byte.toString(16).padStart(2, "0");',
     '  return {width: bitmap.width, height: bitmap.height, pixelSha256: hex};',
     '}',
+    'async function sha256Hex(bytes) {',
+    "  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));",
+    "  let hex = '';",
+    '  for (const byte of digest) hex += byte.toString(16).padStart(2, "0");',
+    '  return hex;',
+    '}',
     'try {',
     '  const fixtures = {};',
     '  for (const [id, hex] of Object.entries(window.__FIXTURES)) {',
@@ -235,7 +261,15 @@ function browserPageHtml(fixtureHex: {[key: string]: string}): string {
     '  for (const id of window.__PIXEL_FIXTURE_IDS) {',
     '    canvas[id] = await decodePixels(fixtures[id]);',
     '  }',
-    '  window.__RESULT = {ok: true, result, canvas};',
+    '  const outputRuns = await runOutputCases({root, images, documents}, fixtures);',
+    '  const outputs = {};',
+    '  for (const item of outputRuns) {',
+    '    outputs[item.id] = {',
+    '      sha256: await sha256Hex(item.output),',
+    '      pixels: await decodePixels(item.output),',
+    '    };',
+    '  }',
+    '  window.__RESULT = {ok: true, result, canvas, outputs};',
     '} catch (error) {',
     '  window.__RESULT = {ok: false, error: String((error && error.stack) || error)};',
     '}',
@@ -316,11 +350,20 @@ function isCanvasDecode(value: unknown): value is CanvasDecode {
   );
 }
 
+function isOutputDecode(value: unknown): value is OutputDecode {
+  return (
+    isJsonObject(value) &&
+    typeof value.sha256 === 'string' &&
+    isCanvasDecode(value.pixels)
+  );
+}
+
 function parseBrowserResult(value: unknown):
   | {
       ok: true;
       result: Array<VectorOutcome>;
       canvas: {[key: string]: CanvasDecode};
+      outputs: {[key: string]: OutputDecode};
     }
   | {ok: false; error: string} {
   if (!isJsonObject(value)) {
@@ -342,7 +385,19 @@ function parseBrowserResult(value: unknown):
       }
       canvas[id] = item;
     }
-    return {ok: true, result: value.result, canvas};
+    if (!isJsonObject(value.outputs)) {
+      throw new Error('Browser returned no output decode results.');
+    }
+    const outputs: {[key: string]: OutputDecode} = {};
+    for (const [id, item] of Object.entries(value.outputs)) {
+      if (!isOutputDecode(item)) {
+        throw new Error(
+          `Browser returned a malformed output result for ${id}.`
+        );
+      }
+      outputs[id] = item;
+    }
+    return {ok: true, result: value.result, canvas, outputs};
   }
   if (value.ok === false && typeof value.error === 'string') {
     return {ok: false, error: value.error};
@@ -397,6 +452,42 @@ function verifyCanvas(
   return verified;
 }
 
+function verifyOutputs(
+  label: string,
+  outputs: {[key: string]: OutputDecode},
+  nodeOutputs: {[key: string]: OutputDecode}
+): {[key: string]: OutputDecode} {
+  const verified: {[key: string]: OutputDecode} = {};
+  for (const outputCase of OUTPUT_CASES) {
+    const expected = nodeOutputs[outputCase.id];
+    if (!expected) {
+      throw new Error(
+        `No Node output oracle was computed for ${outputCase.id}.`
+      );
+    }
+    const actual = outputs[outputCase.id];
+    if (!actual) {
+      throw new Error(`${label} did not decode output ${outputCase.id}.`);
+    }
+    if (actual.sha256 !== expected.sha256) {
+      throw new Error(
+        `${label} output ${outputCase.id} bytes differ from the Node output.`
+      );
+    }
+    if (
+      actual.pixels.width !== expected.pixels.width ||
+      actual.pixels.height !== expected.pixels.height ||
+      actual.pixels.pixelSha256 !== expected.pixels.pixelSha256
+    ) {
+      throw new Error(
+        `${label} canvas pixels for output ${outputCase.id} differ from the sharp oracle.`
+      );
+    }
+    verified[outputCase.id] = actual;
+  }
+  return verified;
+}
+
 async function launchPlaywrightBrowser(name: BrowserName) {
   if (name === 'chrome') {
     const executablePath = process.env.CHROME_BIN;
@@ -420,8 +511,12 @@ function verifyBrowserPageResult(
   label: string,
   rawResult: unknown,
   nodeOutcomes: {[key: string]: VectorOutcome},
-  nodePixels: {[key: string]: CanvasDecode}
-): {[key: string]: CanvasDecode} {
+  nodePixels: {[key: string]: CanvasDecode},
+  nodeOutputs: {[key: string]: OutputDecode}
+): {
+  canvas: {[key: string]: CanvasDecode};
+  outputs: {[key: string]: OutputDecode};
+} {
   const result = parseBrowserResult(rawResult);
   if (!result.ok) {
     throw new Error(`Browser ${label} failed: ${result.error}`);
@@ -433,7 +528,10 @@ function verifyBrowserPageResult(
       nodeOutcomes[vector.id]!.result
     );
   }
-  return verifyCanvas(`Browser ${label}`, result.canvas, nodePixels);
+  return {
+    canvas: verifyCanvas(`Browser ${label}`, result.canvas, nodePixels),
+    outputs: verifyOutputs(`Browser ${label}`, result.outputs, nodeOutputs),
+  };
 }
 
 async function runInBrowser(
@@ -441,14 +539,16 @@ async function runInBrowser(
   fixtureHex: {[key: string]: string},
   sharedJavaScript: string,
   nodeOutcomes: {[key: string]: VectorOutcome},
-  nodePixels: {[key: string]: CanvasDecode}
+  nodePixels: {[key: string]: CanvasDecode},
+  nodeOutputs: {[key: string]: OutputDecode}
 ): Promise<BrowserResult> {
   if (name === 'firefox' && process.env.FIREFOX_BIN !== undefined) {
     return runInFirefoxWebDriver(
       fixtureHex,
       sharedJavaScript,
       nodeOutcomes,
-      nodePixels
+      nodePixels,
+      nodeOutputs
     );
   }
   if (name === 'webkit' && process.env.WEBKIT_PREVIOUS === '1') {
@@ -456,7 +556,8 @@ async function runInBrowser(
       fixtureHex,
       sharedJavaScript,
       nodeOutcomes,
-      nodePixels
+      nodePixels,
+      nodeOutputs
     );
   }
   const browser = await launchPlaywrightBrowser(name);
@@ -485,15 +586,16 @@ async function runInBrowser(
     if (pageErrors.length > 0) {
       throw new Error(`Browser ${name} reported: ${pageErrors.join('; ')}`);
     }
-    const canvas = verifyBrowserPageResult(
+    const verified = verifyBrowserPageResult(
       name,
       rawResult,
       nodeOutcomes,
-      nodePixels
+      nodePixels,
+      nodeOutputs
     );
     const version = browser.version();
     verifyBrowserPin(name, version);
-    return {name, version, canvas};
+    return {name, version, canvas: verified.canvas, outputs: verified.outputs};
   } finally {
     await browser.close();
   }
@@ -503,7 +605,8 @@ async function runInPreviousWebKit(
   fixtureHex: {[key: string]: string},
   sharedJavaScript: string,
   nodeOutcomes: {[key: string]: VectorOutcome},
-  nodePixels: {[key: string]: CanvasDecode}
+  nodePixels: {[key: string]: CanvasDecode},
+  nodeOutputs: {[key: string]: OutputDecode}
 ): Promise<BrowserResult> {
   const browser = await webkitPrevious.launch();
   try {
@@ -531,15 +634,21 @@ async function runInPreviousWebKit(
     if (pageErrors.length > 0) {
       throw new Error(`Browser webkit reported: ${pageErrors.join('; ')}`);
     }
-    const canvas = verifyBrowserPageResult(
+    const verified = verifyBrowserPageResult(
       'webkit',
       rawResult,
       nodeOutcomes,
-      nodePixels
+      nodePixels,
+      nodeOutputs
     );
     const version = browser.version();
     verifyBrowserPin('webkit', version);
-    return {name: 'webkit', version, canvas};
+    return {
+      name: 'webkit',
+      version,
+      canvas: verified.canvas,
+      outputs: verified.outputs,
+    };
   } finally {
     await browser.close();
   }
@@ -675,7 +784,8 @@ async function runInFirefoxWebDriver(
   fixtureHex: {[key: string]: string},
   sharedJavaScript: string,
   nodeOutcomes: {[key: string]: VectorOutcome},
-  nodePixels: {[key: string]: CanvasDecode}
+  nodePixels: {[key: string]: CanvasDecode},
+  nodeOutputs: {[key: string]: OutputDecode}
 ): Promise<BrowserResult> {
   const firefoxBinary = process.env.FIREFOX_BIN;
   if (firefoxBinary === undefined) {
@@ -774,8 +884,13 @@ async function runInFirefoxWebDriver(
       );
     }
     const canvas = verifyCanvas('Browser firefox', result.canvas, nodePixels);
+    const outputs = verifyOutputs(
+      'Browser firefox',
+      result.outputs,
+      nodeOutputs
+    );
     verifyBrowserPin('firefox', version);
-    return {name: 'firefox', version, canvas};
+    return {name: 'firefox', version, canvas, outputs};
   } catch (error) {
     throw new Error(
       `${errorMessage(error)}\n${driverLogs.join('').slice(-4096)}`,
@@ -797,7 +912,10 @@ function runInNodeRuntime(
   fixtureHex: {[key: string]: string},
   sharedJavaScript: string,
   index: number
-): Array<VectorOutcome> {
+): {
+  outcomes: Array<VectorOutcome>;
+  outputSha256: {[key: string]: string};
+} {
   const tempDirectory = join(
     REPOSITORY_ROOT,
     '.temp',
@@ -812,7 +930,8 @@ function runInNodeRuntime(
   );
   const runner = [
     "import {readFileSync} from 'node:fs';",
-    "import {runVectors} from './vectors.mjs';",
+    "import {createHash} from 'node:crypto';",
+    "import {runOutputCases, runVectors} from './vectors.mjs';",
     'const fixtureHex = JSON.parse(readFileSync(process.argv[2], "utf8"));',
     'const decode = (hex) => {',
     '  const bytes = new Uint8Array(hex.length / 2);',
@@ -827,7 +946,10 @@ function runInNodeRuntime(
     'const images = await import(process.argv[4]);',
     'const documents = await import(process.argv[5]);',
     'const outcomes = await runVectors({root, images, documents}, fixtures);',
-    'process.stdout.write(JSON.stringify(outcomes));',
+    'const outputs = await runOutputCases({root, images, documents}, fixtures);',
+    'const outputSha256 = {};',
+    'for (const item of outputs) outputSha256[item.id] = createHash("sha256").update(item.output).digest("hex");',
+    'process.stdout.write(JSON.stringify({outcomes, outputSha256}));',
   ].join('\n');
   const runnerPath = join(tempDirectory, 'runner.mjs');
   writeFileSync(runnerPath, runner);
@@ -842,12 +964,56 @@ function runInNodeRuntime(
     );
   }
   const parsed = parseJson(result.stdout);
-  if (!isVectorOutcomeArray(parsed)) {
+  if (!isJsonObject(parsed) || !isVectorOutcomeArray(parsed.outcomes)) {
     throw new Error(
       `Node runtime ${nodeBinary} returned malformed vector outcomes.`
     );
   }
-  return parsed;
+  if (!isJsonObject(parsed.outputSha256)) {
+    throw new Error(
+      `Node runtime ${nodeBinary} returned malformed output hashes.`
+    );
+  }
+  const outputSha256: {[key: string]: string} = {};
+  for (const [id, value] of Object.entries(parsed.outputSha256)) {
+    if (typeof value === 'string') {
+      outputSha256[id] = value;
+    }
+  }
+  return {outcomes: parsed.outcomes, outputSha256};
+}
+
+async function computeNodeOutputs(
+  entries: VectorEntries,
+  fixtures: Record<string, Uint8Array>
+): Promise<{[key: string]: OutputDecode}> {
+  const runs = await runOutputCases(entries, fixtures);
+  const directory = join(
+    REPOSITORY_ROOT,
+    '.temp',
+    `vectors-outputs-${String(Date.now())}`
+  );
+  mkdirSync(directory, {recursive: true});
+  try {
+    const decoded: {[key: string]: OutputDecode} = {};
+    for (const item of runs) {
+      const filePath = join(directory, `${item.id}.jpg`);
+      writeFileSync(filePath, item.output);
+      const sha256 = createHash('sha256').update(item.output).digest('hex');
+      const pixels = await decodeWithSharp(filePath);
+      decoded[item.id] = {
+        sha256,
+        pixels: {
+          width: pixels.width,
+          height: pixels.height,
+          pixelSha256: pixels.pixelSha256,
+        },
+      };
+    }
+    return decoded;
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
 }
 
 async function main(): Promise<void> {
@@ -874,6 +1040,7 @@ async function main(): Promise<void> {
   const entries = await loadBuiltEntries();
   const nodeOutcomesList = await runVectors(entries, fixtures);
   const nodeOutcomes = verifyOutcomes(nodeOutcomesList, 'Node');
+  const nodeOutputs = await computeNodeOutputs(entries, fixtures);
   const sharedJavaScript = stripTypeScriptTypes(
     readFileSync(SHARED_VECTORS, 'utf8'),
     {mode: 'strip'}
@@ -887,12 +1054,17 @@ async function main(): Promise<void> {
         fixtureHex,
         sharedJavaScript,
         nodeOutcomes,
-        nodePixels
+        nodePixels,
+        nodeOutputs
       )
     );
   }
 
-  const nodeRuntimeResults: Array<{version: string; binary: string}> = [];
+  const nodeRuntimeResults: Array<{
+    version: string;
+    binary: string;
+    outputSha256: {[key: string]: string};
+  }> = [];
   for (let index = 0; index < nodeBinaries.length; index += 1) {
     const binary = nodeBinaries[index]!;
     const versionResult = spawnSync(binary, ['--version'], {
@@ -903,22 +1075,30 @@ async function main(): Promise<void> {
     }
     const version = versionResult.stdout.trim();
     verifyNodePin(version);
-    const outcomes = runInNodeRuntime(
+    const runtime = runInNodeRuntime(
       binary,
       fixtureHex,
       sharedJavaScript,
       index
     );
-    const runtimeOutcomes = verifyOutcomes(outcomes, `Node ${version}`);
+    const runtimeOutcomes = verifyOutcomes(runtime.outcomes, `Node ${version}`);
     for (const vector of VECTORS) {
       deepStrictEqual(
         runtimeOutcomes[vector.id]!.result,
         nodeOutcomes[vector.id]!.result
       );
     }
+    for (const outputCase of OUTPUT_CASES) {
+      deepStrictEqual(
+        runtime.outputSha256[outputCase.id],
+        nodeOutputs[outputCase.id]!.sha256,
+        `Node ${version} output ${outputCase.id}`
+      );
+    }
     nodeRuntimeResults.push({
       version,
       binary,
+      outputSha256: runtime.outputSha256,
     });
   }
 
@@ -931,8 +1111,20 @@ async function main(): Promise<void> {
           id: vector.id,
           description: vector.description,
         })),
-        fixtures: [...new Set([...VECTOR_FIXTURE_IDS, ...PIXEL_FIXTURE_IDS])],
+        fixtures: [
+          ...new Set([
+            ...VECTOR_FIXTURE_IDS,
+            ...PIXEL_FIXTURE_IDS,
+            ...OUTPUT_FIXTURE_IDS,
+          ]),
+        ],
         pixels: nodePixels,
+        outputCases: OUTPUT_CASES.map((item) => ({
+          id: item.id,
+          description: item.description,
+          fixtureId: item.fixtureId,
+        })),
+        outputs: nodeOutputs,
         browsers: browserResults,
         nodeRuntimes: nodeRuntimeResults,
       },

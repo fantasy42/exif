@@ -33,14 +33,15 @@ function fixturePath(id: string): string {
 describe('fixture ledger loading', () => {
   test('loads all committed and generated fixtures without ledger errors', () => {
     expect(loaded.errors).toEqual([]);
-    expect(loaded.fixtures).toHaveLength(18);
+    expect(loaded.fixtures).toHaveLength(23);
     expect(loaded.fixtures.filter((fixture) => fixture.filePath).length).toBe(
-      13
+      14
     );
     for (const id of [
       'jpeg-baseline-plain',
       'jpeg-baseline-exif-rich',
       'jpeg-progressive-xmp-iptc-com',
+      'jpeg-restart-progressive',
       'jpeg-baseline-conflicting-copies',
       'jpeg-c2pa-ai-claim',
       'jpeg-c2pa-capture-signed',

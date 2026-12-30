@@ -249,6 +249,15 @@ const PROGRESSIVE_XMP_IPTC_TAGS: Array<string> = [
   '-Comment=Progressive COM comment',
 ];
 
+const RESTART_PROGRESSIVE_TAGS: Array<string> = [
+  '-IFD0:Make=Restart Camera Co.',
+  '-IFD0:Model=RP-128',
+  '-IFD0:Software=Restart Fixture Tool',
+  '-IFD0:Orientation#=6',
+  '-ExifIFD:UserComment=Restart scan comment',
+  '-XMP-dc:Description=Restart progressive description',
+];
+
 const CONFLICT_TAGS: Array<string> = [
   '-IFD0:Make=Conflict EXIF Cam',
   '-IFD0:Model=CE-1',
@@ -417,6 +426,7 @@ export async function buildFixtures(): Promise<Array<BuiltFixture>> {
     'base-pillow-baseline-no-icc.jpg'
   );
   const baseThumbnail = join(TEMP_DIRECTORY, 'base-thumbnail.jpg');
+  const baseRestart = join(TEMP_DIRECTORY, 'base-pillow-restart.jpg');
   const sharpProgressive = join(TEMP_DIRECTORY, 'base-sharp-progressive.jpg');
   writeFileSync(sharpProgressive, await buildSharpBase());
 
@@ -437,6 +447,10 @@ export async function buildFixtures(): Promise<Array<BuiltFixture>> {
     progressivePath,
     addComSegment(readFileSync(progressivePath), 'Second COM segment')
   );
+
+  const restartPath = out('jpeg-restart-progressive.jpg');
+  copyFileSync(baseRestart, restartPath);
+  writeExifToolTags(exiftool, restartPath, RESTART_PROGRESSIVE_TAGS);
 
   const conflictPath = out('jpeg-baseline-conflicting-copies.jpg');
   copyFileSync(basePillow, conflictPath);

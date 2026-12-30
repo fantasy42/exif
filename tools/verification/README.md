@@ -16,7 +16,9 @@ Run from the repository root after `pnpm install`:
 - `pnpm --dir tools/verification run vectors` — run the shared public-API
   vectors against the built package in Node and the selected pinned Chrome,
   Edge, Firefox and WebKit version, decode the pixel fixtures through browser
-  canvas, and compare those pixels with the sharp oracle.
+  canvas, and compare those pixels with the sharp oracle. The same run executes
+  edit and clean output cases, compares their bytes across runtimes, and decodes
+  the outputs through canvas against the sharp oracle.
   `.github/workflows/ci.yml` runs the current and previous pinned versions.
   The process must be pinned Node 22.18.0 or 26.15.1; `--node-bin=<path>` runs
   the second pinned Node.
@@ -31,7 +33,8 @@ Run from the repository root after `pnpm install`:
   one of the pinned versions in `src/pins.ts`.
 - `pnpm --dir tools/verification run consumer` — build, pack, install the
   tarball into a temp consumer, and check ESM, CJS and strict declarations for
-  `.`, `./images` and `./documents`.
+  `.`, `./images` and `./documents`, including C2PA reading and removal through
+  both module systems.
 - `pnpm --dir tools/verification run bundle` — scan the built artifacts and
   package manifest for oracle dependencies, Node built-ins, DOM/storage globals
   and network APIs.
@@ -41,7 +44,10 @@ Run from the repository root after `pnpm install`:
   ExifTool comparison of JPEG inspection fields in `test/inspection.test.ts` and
   the C2PA SDK agreement check in `test/c2pa.test.ts` over the single-manifest,
   edit-chain and update-chain fixtures, and the clean/proof independent-reader
-  checks (pixels, ExifTool, C2PA SDK) in `test/clean.test.ts`.
+  checks (pixels, ExifTool, C2PA SDK) in `test/clean.test.ts`. `test/gate.test.ts`
+  checks gate corpus coverage, documented field/capability/effect-code agreement
+  and independent-reader validation of clean outputs across the realistic
+  fixtures.
 - `pnpm --dir tools/verification run fixtures:build` — regenerate the JPEG
   corpus with the pinned producers. Create the Python environment first under
   the gitignored `.temp/verification-venv` from

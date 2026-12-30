@@ -62,9 +62,19 @@ export interface VectorOutcome {
   result: JsonValue;
 }
 
+export interface OutputCase {
+  id: string;
+  description: string;
+  fixtureId: string;
+  run(context: VectorContext): Promise<Uint8Array>;
+}
+
 export const VECTOR_FIXTURE_IDS = [
   'jpeg-baseline-exif-rich',
   'jpeg-c2pa-ai-claim',
+  'jpeg-malformed-truncated-exif',
+  'jpeg-adversarial-structures',
+  'jpeg-invalid-unknown-values',
 ] as const;
 
 export const PIXEL_FIXTURE_IDS = [
@@ -73,7 +83,160 @@ export const PIXEL_FIXTURE_IDS = [
   'jpeg-camera-canon-eos-600d',
   'jpeg-phone-iphone-7-plus',
   'jpeg-imagemagick-photo',
+  'jpeg-restart-progressive',
 ] as const;
+
+function acknowledgedCodes(plan: EditPlan): Array<string> {
+  return [
+    ...new Set(
+      plan.effects
+        .filter((effect) => effect.requiresAcknowledgement)
+        .map((effect) => effect.code)
+    ),
+  ];
+}
+
+async function applyWithAcknowledgements(
+  api: PublicApi,
+  input: Uint8Array,
+  plan: EditPlan,
+  label: string
+): Promise<Uint8Array> {
+  if (!plan.applicable) {
+    throw new Error(`Output case ${label} produced a blocked plan.`);
+  }
+  const codes = acknowledgedCodes(plan);
+  const applied = await api.applyPlan(
+    input,
+    plan,
+    codes.length === 0 ? undefined : {acknowledged: codes}
+  );
+  if (!applied.ok) {
+    throw new Error(`Output case ${label} failed: ${applied.error.code}`);
+  }
+  return applied.value.output;
+}
+
+export const OUTPUT_CASES: Array<OutputCase> = [
+  {
+    id: 'edit-camera-make',
+    description: 'public edit replaces camera.make and returns valid bytes',
+    fixtureId: 'jpeg-baseline-exif-rich',
+    async run(context): Promise<Uint8Array> {
+      const input = fixture(context, 'jpeg-baseline-exif-rich');
+      const plan = await context.entries.root.planEdit(input, {
+        changes: [
+          {op: 'set', field: 'camera.make', value: 'Vector Output Camera'},
+        ],
+      });
+      if (!plan.ok) {
+        throw new Error(
+          `Output case edit-camera-make failed: ${plan.error.code}`
+        );
+      }
+      return applyWithAcknowledgements(
+        context.entries.root,
+        input,
+        plan.value,
+        'edit-camera-make'
+      );
+    },
+  },
+  {
+    id: 'clean-strip-interpretation',
+    description:
+      'public clean with stripInterpretation returns pixels without orientation',
+    fixtureId: 'jpeg-baseline-exif-rich',
+    async run(context): Promise<Uint8Array> {
+      const input = fixture(context, 'jpeg-baseline-exif-rich');
+      const plan = await context.entries.root.planClean(input, {
+        stripInterpretation: true,
+      });
+      if (!plan.ok) {
+        throw new Error(
+          `Output case clean-strip-interpretation failed: ${plan.error.code}`
+        );
+      }
+      return applyWithAcknowledgements(
+        context.entries.root,
+        input,
+        plan.value,
+        'clean-strip-interpretation'
+      );
+    },
+  },
+  {
+    id: 'delete-comment-copies',
+    description:
+      'public delete removes XMP and repeated COM comment occurrences',
+    fixtureId: 'jpeg-progressive-xmp-iptc-com',
+    async run(context): Promise<Uint8Array> {
+      const input = fixture(context, 'jpeg-progressive-xmp-iptc-com');
+      const plan = await context.entries.root.planEdit(input, {
+        changes: [{op: 'delete', field: 'comment'}],
+      });
+      if (!plan.ok) {
+        throw new Error(
+          `Output case delete-comment-copies failed: ${plan.error.code}`
+        );
+      }
+      return applyWithAcknowledgements(
+        context.entries.root,
+        input,
+        plan.value,
+        'delete-comment-copies'
+      );
+    },
+  },
+  {
+    id: 'edit-all-copies',
+    description:
+      'public edit rewrites EXIF, XMP and IFD1 preview copies of camera.make',
+    fixtureId: 'jpeg-baseline-conflicting-copies',
+    async run(context): Promise<Uint8Array> {
+      const input = fixture(context, 'jpeg-baseline-conflicting-copies');
+      const plan = await context.entries.root.planEdit(input, {
+        changes: [
+          {op: 'set', field: 'camera.make', value: 'Vector Copy Camera'},
+        ],
+      });
+      if (!plan.ok) {
+        throw new Error(
+          `Output case edit-all-copies failed: ${plan.error.code}`
+        );
+      }
+      return applyWithAcknowledgements(
+        context.entries.root,
+        input,
+        plan.value,
+        'edit-all-copies'
+      );
+    },
+  },
+  {
+    id: 'clean-signed',
+    description:
+      'public clean removes the C2PA store after acknowledging invalidation',
+    fixtureId: 'jpeg-c2pa-ai-claim',
+    async run(context): Promise<Uint8Array> {
+      const input = fixture(context, 'jpeg-c2pa-ai-claim');
+      const plan = await context.entries.root.planClean(input);
+      if (!plan.ok) {
+        throw new Error(`Output case clean-signed failed: ${plan.error.code}`);
+      }
+      return applyWithAcknowledgements(
+        context.entries.root,
+        input,
+        plan.value,
+        'clean-signed'
+      );
+    },
+  },
+];
+
+export const OUTPUT_FIXTURE_IDS = [
+  ...new Set(OUTPUT_CASES.map((item) => item.fixtureId)),
+];
 
 const UNSUPPORTED_MESSAGE =
   'No registered adapter recognises this input format.';
@@ -559,6 +722,95 @@ export const VECTORS: Array<VectorCase> = [
       };
     },
   },
+  {
+    id: 'jpeg-public-malformed-inspect',
+    description: 'public inspect rejects a truncated JPEG with JPEG_INVALID',
+    expected: {ok: false, code: 'JPEG_INVALID'},
+    async run(context): Promise<JsonValue> {
+      const result = await context.entries.root.inspect(
+        fixture(context, 'jpeg-malformed-truncated-exif')
+      );
+      return {ok: result.ok, code: result.ok ? null : result.error.code};
+    },
+  },
+  {
+    id: 'jpeg-public-adversarial-inspect',
+    description:
+      'public inspect keeps adversarial optional carriers bounded and diagnostic',
+    expected: {
+      ok: true,
+      fieldIds: ['technical.bitsPerChannel'],
+      proofCount: 0,
+      diagnosticCodes: ['TIFF_INVALID', 'XML_DTD_FORBIDDEN'],
+    },
+    async run(context): Promise<JsonValue> {
+      const result = await context.entries.root.inspect(
+        fixture(context, 'jpeg-adversarial-structures')
+      );
+      if (!result.ok) {
+        return {ok: false, code: result.error.code};
+      }
+      const codes = new Set(
+        result.value.entries.flatMap((entry) =>
+          entry.diagnostics.map((diagnostic) => diagnostic.code)
+        )
+      );
+      return {
+        ok: true,
+        fieldIds: (result.value.subjects[0]?.fields ?? [])
+          .map((field) => field.field)
+          .sort(),
+        proofCount: result.value.proofs.length,
+        diagnosticCodes: [...codes].sort(),
+      };
+    },
+  },
+  {
+    id: 'jpeg-public-invalid-values',
+    description:
+      'public inspect keeps invalid and incomplete values visible without guessing',
+    expected: {
+      ok: true,
+      whiteBalanceXmp: 'invalid',
+      dateModified: 'invalid',
+      gpsLatitude: 'incomplete',
+      unknownTagEntry: true,
+      unknownIptcEntry: true,
+      unknownXmpEntry: true,
+    },
+    async run(context): Promise<JsonValue> {
+      const result = await context.entries.root.inspect(
+        fixture(context, 'jpeg-invalid-unknown-values')
+      );
+      if (!result.ok) {
+        return {ok: false, code: result.error.code};
+      }
+      const fields = result.value.subjects[0]?.fields ?? [];
+      const fieldState = (
+        fieldId: string,
+        scopeIncludes?: string
+      ): string | null =>
+        fields
+          .find((field) => field.field === fieldId)
+          ?.occurrences.find(
+            (occurrence) =>
+              scopeIncludes === undefined ||
+              occurrence.scope.includes(scopeIncludes)
+          )?.state ?? null;
+      const entryKeys = new Set(result.value.entries.map((entry) => entry.key));
+      return {
+        ok: true,
+        whiteBalanceXmp: fieldState('exposure.whiteBalance', 'xmp'),
+        dateModified: fieldState('date.modified'),
+        gpsLatitude: fieldState('gps.latitude'),
+        unknownTagEntry: entryKeys.has('exif:IFD0/0xC123'),
+        unknownIptcEntry: entryKeys.has('iptc:2:199'),
+        unknownXmpEntry: entryKeys.has(
+          'xmp:http://ns.adobe.com/xap/1.0/|UnknownCustomProperty'
+        ),
+      };
+    },
+  },
 ];
 
 export async function runVectors(
@@ -573,4 +825,18 @@ export async function runVectors(
     });
   }
   return outcomes;
+}
+
+export async function runOutputCases(
+  entries: VectorEntries,
+  fixtures: Record<string, Uint8Array>
+): Promise<Array<{id: string; output: Uint8Array}>> {
+  const outputs: Array<{id: string; output: Uint8Array}> = [];
+  for (const item of OUTPUT_CASES) {
+    outputs.push({
+      id: item.id,
+      output: await item.run({entries, fixtures}),
+    });
+  }
+  return outputs;
 }
