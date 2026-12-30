@@ -1,22 +1,23 @@
-import {describe, expect, test} from 'vite-plus/test';
 import {encode as cborEncode} from 'cborg';
+import {describe, expect, test} from 'vite-plus/test';
+
+import {decodeCbor} from '../../src/codecs/cbor/index.ts';
+import {
+  decodeDerOid,
+  formatDerName,
+  parseDer,
+} from '../../src/codecs/der/index.ts';
 import {
   coseAlgorithmName,
   coseCertificates,
-  decodeCbor,
   findJumbfDescription,
   jumbfUuidName,
   parseCoseSign,
   parseCoseSign1,
   parseJumbf,
-} from '../../src/codecs/jumbf.ts';
-import {
-  decodeDerOid,
-  formatDerName,
-  parseDer,
-  parseX509Certificate,
-} from '../../src/codecs/x509-der.ts';
-import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
+} from '../../src/codecs/jumbf/index.ts';
+import {parseX509Certificate} from '../../src/codecs/x509/index.ts';
+import {DEFAULT_LIMITS} from '../../src/core/primitives/limits.ts';
 
 const encoder = new TextEncoder();
 

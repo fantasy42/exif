@@ -1,11 +1,12 @@
 import {describe, expect, test} from 'vite-plus/test';
+
 import {
   escapeXmlAttribute,
   escapeXmlText,
   parseXml,
   replaceXmlStringRange,
   xmlTextContent,
-} from '../../src/codecs/xml.ts';
+} from '../../src/codecs/xml/index.ts';
 import {
   RDF_NAMESPACE,
   XMP_META_NAMESPACE,
@@ -16,9 +17,9 @@ import {
   replaceXmpLeafText,
   splitExtendedXmp,
   xmpValueLeaves,
-} from '../../src/codecs/xmp.ts';
-import {decodeUtf8, encodeUtf16} from '../../src/core/values.ts';
-import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
+} from '../../src/codecs/xmp/index.ts';
+import {DEFAULT_LIMITS} from '../../src/core/primitives/limits.ts';
+import {decodeUtf8, encodeUtf16} from '../../src/core/values/index.ts';
 
 const encoder = new TextEncoder();
 

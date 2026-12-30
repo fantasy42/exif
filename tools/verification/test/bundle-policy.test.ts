@@ -1,6 +1,5 @@
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-
 import {expect, test} from 'vite-plus/test';
 
 import {isOraclePackageName, scanBundleText} from '../src/bundle-cli.ts';
@@ -67,4 +66,7 @@ test('bundle policy allows approved imports and ignores string literals', () => 
   );
   expect(scanBundleText("const title = 'document.title';")).toEqual([]);
   expect(scanBundleText("const url = 'https://example.test';")).toEqual([]);
+  expect(
+    scanBundleText('// src/codecs/xml/document.ts\nconst value = 1;')
+  ).toEqual([]);
 });

@@ -1,9 +1,20 @@
-import type {FormatAdapter, PlanDraft} from '../../src/core/adapter.ts';
-import type {EditPlan, Inspection, WriteReport} from '../../src/core/model.ts';
+import type {
+  FormatAdapter,
+  PlanDraft,
+} from '../../src/core/contracts/adapter.ts';
+import type {
+  EditPlan,
+  Inspection,
+  WriteReport,
+} from '../../src/core/contracts/model.ts';
 
 import {describe, expect, test} from 'vite-plus/test';
 
-import {decodeTiffIntegers, parseTiff} from '../../src/codecs/exif-tiff.ts';
+import {
+  decodeTiffIntegers,
+  parseTiff,
+} from '../../src/codecs/exif-tiff/index.ts';
+import {errorResult, ok} from '../../src/core/contracts/result.ts';
 import {
   applyPlanWithAdapter,
   applyPlanWithAdapters,
@@ -13,15 +24,14 @@ import {
   planCleanWithAdapters,
   planEditWithAdapter,
   planEditWithAdapters,
-} from '../../src/core/api.ts';
-import {canonicalJson} from '../../src/core/canonical.ts';
-import {makeOccurrenceId} from '../../src/core/ids.ts';
-import {errorResult, ok} from '../../src/core/result.ts';
+} from '../../src/core/planning/api.ts';
+import {canonicalJson} from '../../src/core/primitives/canonical.ts';
+import {makeOccurrenceId} from '../../src/core/primitives/ids.ts';
 import {
   SLICE_SCOPE,
   JPEG_SLICE_ADAPTER,
   buildSliceJpeg,
-} from '../support/jpeg-slice.ts';
+} from '../support/jpeg/slice.ts';
 
 function exifTiff(bytes: Uint8Array): Uint8Array {
   for (let index = 0; index + 10 < bytes.length; index += 1) {

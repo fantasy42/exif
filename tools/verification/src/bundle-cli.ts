@@ -54,6 +54,10 @@ function stripStringLiterals(source: string): string {
   );
 }
 
+function stripComments(source: string): string {
+  return source.replaceAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '');
+}
+
 export function scanBundleText(text: string): Array<string> {
   const findings: Array<string> = [];
   const specifierPattern =
@@ -79,7 +83,7 @@ export function scanBundleText(text: string): Array<string> {
       findings.push(`imports unapproved bare module "${specifier}"`);
     }
   }
-  const withoutStrings = stripStringLiterals(text);
+  const withoutStrings = stripComments(stripStringLiterals(text));
   const forbidden: Array<[string, RegExp]> = [
     ['uses the Node process global', /\bprocess\s*\./],
     ['uses the Node Buffer global', /\bBuffer\b/],

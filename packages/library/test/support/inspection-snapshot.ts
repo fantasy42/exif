@@ -1,8 +1,8 @@
-import type {JsonValue} from '../../src/core/model.ts';
+import type {JsonValue} from '../../src/core/contracts/model.ts';
 
-import {isUint8Array} from '../../src/core/bytes.ts';
-import {base64} from '../../src/core/canonical.ts';
-import {isUnknownRecord} from '../../src/core/unknown.ts';
+import {isUint8Array} from '../../src/core/primitives/bytes.ts';
+import {base64} from '../../src/core/primitives/canonical.ts';
+import {isUnknownRecord} from '../../src/core/primitives/unknown.ts';
 
 const DERIVED_MEASURE_DIGITS = 12;
 

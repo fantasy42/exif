@@ -2,21 +2,24 @@ import type {
   ProofClaim,
   ProofInfo,
   ResourceInfo,
-} from '../../src/core/model.ts';
-import type {UnknownRecord} from '../../src/core/unknown.ts';
+} from '../../src/core/contracts/model.ts';
+import type {UnknownRecord} from '../../src/core/primitives/unknown.ts';
 
+import {encode as cborEncode} from 'cborg';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {encode as cborEncode} from 'cborg';
 import {describe, expect, test} from 'vite-plus/test';
 
-import {parseJpeg, spliceJpeg} from '../../src/codecs/jpeg.ts';
-import {parseJumbf} from '../../src/codecs/jumbf.ts';
-import {createC2paReadState, readC2paStore} from '../../src/codecs/c2pa.ts';
-import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
-import {sha256Hex} from '../../src/core/sha256.ts';
-import {isUnknownRecord} from '../../src/core/unknown.ts';
-import {inspectJpeg} from '../../src/formats/jpeg-inspect.ts';
+import {
+  createC2paReadState,
+  readC2paStore,
+} from '../../src/codecs/c2pa/index.ts';
+import {parseJumbf} from '../../src/codecs/jumbf/index.ts';
+import {DEFAULT_LIMITS} from '../../src/core/primitives/limits.ts';
+import {sha256Hex} from '../../src/core/primitives/sha256.ts';
+import {isUnknownRecord} from '../../src/core/primitives/unknown.ts';
+import {parseJpeg, spliceJpeg} from '../../src/formats/jpeg/container/index.ts';
+import {inspectJpeg} from '../../src/formats/jpeg/inspect/jpeg.ts';
 
 const FIXTURE_DIRECTORY = join(import.meta.dirname, '..', 'fixtures', 'files');
 const encoder = new TextEncoder();

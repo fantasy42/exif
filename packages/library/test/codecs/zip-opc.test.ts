@@ -13,16 +13,16 @@ import {
   RELATIONSHIPS_NAMESPACE,
   relationshipsPartNameFor,
   traverseOpcRelationships,
-} from '../../src/codecs/opc.ts';
+} from '../../src/codecs/opc/index.ts';
 import {
   buildZip,
   crc32,
   parseZip,
   readZipEntry,
   rewriteZipEntries,
-} from '../../src/codecs/zip.ts';
-import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
-import {encodeUtf8} from '../../src/core/values.ts';
+} from '../../src/codecs/zip/index.ts';
+import {DEFAULT_LIMITS} from '../../src/core/primitives/limits.ts';
+import {encodeUtf8} from '../../src/core/values/index.ts';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

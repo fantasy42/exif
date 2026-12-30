@@ -2,7 +2,7 @@ import type {
   TiffBuildIfd,
   TiffEntry,
   TiffGraph,
-} from '../../src/codecs/exif-tiff.ts';
+} from '../../src/codecs/exif-tiff/index.ts';
 
 import {describe, expect, test} from 'vite-plus/test';
 
@@ -29,9 +29,9 @@ import {
   encodeTiffRationals,
   encodeTiffResolution,
   parseTiff,
-} from '../../src/codecs/exif-tiff.ts';
-import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
-import {FIELD_REGISTRY} from '../../src/core/registry.ts';
+} from '../../src/codecs/exif-tiff/index.ts';
+import {FIELD_REGISTRY} from '../../src/core/fields/registry.ts';
+import {DEFAULT_LIMITS} from '../../src/core/primitives/limits.ts';
 
 function ascii(value: string): Uint8Array {
   const encoded = encodeTiffAscii(value);

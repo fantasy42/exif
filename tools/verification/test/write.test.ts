@@ -1,43 +1,44 @@
+import type {JsonValue} from '../src/json.ts';
+
 import {createHash} from 'node:crypto';
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, test} from 'vite-plus/test';
 
 import {
+  IPTC_IIM_RESOURCE_ID,
+  serializeIptcIim,
+  serializePhotoshopIrb,
+} from '../../../packages/library/src/codecs/iptc/index.ts';
+import {
+  buildXmpPacket,
+  splitExtendedXmp,
+} from '../../../packages/library/src/codecs/xmp/index.ts';
+import {XMP_NAMESPACES} from '../../../packages/library/src/core/fields/registry.ts';
+import {
+  applyPlanWithAdapter,
+  planEditWithAdapter,
+} from '../../../packages/library/src/core/planning/api.ts';
+import {makeOccurrenceId} from '../../../packages/library/src/core/primitives/ids.ts';
+import {JPEG_ADAPTER} from '../../../packages/library/src/formats/jpeg/adapter.ts';
+import {PHOTOSHOP_APP13_HEADER} from '../../../packages/library/src/formats/jpeg/carriers/photoshop.ts';
+import {
   parseJpeg,
   spliceJpeg,
-} from '../../../packages/library/src/codecs/jpeg.ts';
+} from '../../../packages/library/src/formats/jpeg/container/index.ts';
 import {
   JPEG_MARKER_APP1,
   JPEG_MARKER_APP13,
   JPEG_MARKER_SOS,
-} from '../../../packages/library/src/codecs/jpeg-types.ts';
-import {
-  IPTC_IIM_RESOURCE_ID,
-  PHOTOSHOP_APP13_HEADER,
-  serializeIptcIim,
-  serializePhotoshopIrb,
-} from '../../../packages/library/src/codecs/iptc-photoshop.ts';
-import {
-  buildXmpPacket,
-  splitExtendedXmp,
-} from '../../../packages/library/src/codecs/xmp.ts';
-import {makeOccurrenceId} from '../../../packages/library/src/core/ids.ts';
-import {
-  applyPlanWithAdapter,
-  planEditWithAdapter,
-} from '../../../packages/library/src/core/api.ts';
-import {JPEG_ADAPTER} from '../../../packages/library/src/formats/jpeg-adapter.ts';
-import {inspectJpeg} from '../../../packages/library/src/formats/jpeg-inspect.ts';
-import {XMP_NAMESPACES} from '../../../packages/library/src/core/registry.ts';
+} from '../../../packages/library/src/formats/jpeg/container/types.ts';
+import {inspectJpeg} from '../../../packages/library/src/formats/jpeg/inspect/jpeg.ts';
 import {
   buildMetadataMatrixFixture,
   matrixSample,
   xmpMatrixMappings,
-} from '../../../packages/library/test/support/jpeg-write-matrix.ts';
+} from '../../../packages/library/test/support/jpeg/write-matrix.ts';
 import {REPOSITORY_ROOT, loadFixtures} from '../src/fixtures.ts';
 import {PINNED_TOOLS} from '../src/pins.ts';
-import type {JsonValue} from '../src/json.ts';
 import {
   decodeWithPillow,
   decodeWithSharp,

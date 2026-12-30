@@ -8,11 +8,16 @@ import type {
 import {runInNewContext} from 'node:vm';
 import {describe, expect, test} from 'vite-plus/test';
 
-import {isUint8Array} from '../../src/core/bytes.ts';
-import {error, info, warning} from '../../src/core/diagnostics.ts';
-import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
-import {diagnosticError, errorResult, isOk, ok} from '../../src/core/result.ts';
-import {isUnknownRecord} from '../../src/core/unknown.ts';
+import {error, info, warning} from '../../src/core/contracts/diagnostics.ts';
+import {
+  diagnosticError,
+  errorResult,
+  isOk,
+  ok,
+} from '../../src/core/contracts/result.ts';
+import {isUint8Array} from '../../src/core/primitives/bytes.ts';
+import {DEFAULT_LIMITS} from '../../src/core/primitives/limits.ts';
+import {isUnknownRecord} from '../../src/core/primitives/unknown.ts';
 import {LIBRARY_VERSION} from '../../src/version.ts';
 
 function makeEmptyPlan(): EditPlan {

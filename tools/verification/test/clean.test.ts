@@ -1,4 +1,4 @@
-import type {EditPlan} from '../../../packages/library/src/core/model.ts';
+import type {EditPlan} from '../../../packages/library/src/core/contracts/model.ts';
 
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';

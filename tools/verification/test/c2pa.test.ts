@@ -1,15 +1,15 @@
 import type {
   ProofClaim,
   ProofInfo,
-} from '../../../packages/library/src/core/model.ts';
-import type {UnknownRecord} from '../../../packages/library/src/core/unknown.ts';
+} from '../../../packages/library/src/core/contracts/model.ts';
+import type {UnknownRecord} from '../../../packages/library/src/core/primitives/unknown.ts';
 
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {describe, expect, test} from 'vite-plus/test';
 
-import {isUnknownRecord} from '../../../packages/library/src/core/unknown.ts';
-import {inspectJpeg} from '../../../packages/library/src/formats/jpeg-inspect.ts';
+import {isUnknownRecord} from '../../../packages/library/src/core/primitives/unknown.ts';
+import {inspectJpeg} from '../../../packages/library/src/formats/jpeg/inspect/jpeg.ts';
 import {REPOSITORY_ROOT, loadFixtures} from '../src/fixtures.ts';
 import {PINNED_TOOLS} from '../src/pins.ts';
 import {

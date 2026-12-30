@@ -1,7 +1,7 @@
 import type {
   EditPlan,
   Inspection,
-} from '../../../packages/library/src/core/model.ts';
+} from '../../../packages/library/src/core/contracts/model.ts';
 
 import {
   mkdirSync,
@@ -11,12 +11,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {join} from 'node:path';
-
 import {describe, expect, test} from 'vite-plus/test';
 
-import {parseJpeg} from '../../../packages/library/src/codecs/jpeg.ts';
-import {BASELINE_IMAGE_FIELD_IDS} from '../../../packages/library/src/core/registry.ts';
-import {isUnknownRecord} from '../../../packages/library/src/core/unknown.ts';
+import {BASELINE_IMAGE_FIELD_IDS} from '../../../packages/library/src/core/fields/registry.ts';
+import {isUnknownRecord} from '../../../packages/library/src/core/primitives/unknown.ts';
+import {parseJpeg} from '../../../packages/library/src/formats/jpeg/container/index.ts';
 import {
   applyPlan,
   inspect,

@@ -1,18 +1,18 @@
-import type {ExifToolRead} from '../src/readers.ts';
 import type {
   Entry,
   Inspection,
   Occurrence,
-} from '../../../packages/library/src/core/model.ts';
-import type {FieldId} from '../../../packages/library/src/core/registry.ts';
+} from '../../../packages/library/src/core/contracts/model.ts';
+import type {FieldId} from '../../../packages/library/src/core/fields/registry.ts';
+import type {ExifToolRead} from '../src/readers.ts';
 
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, test} from 'vite-plus/test';
 
-import {parseJpeg} from '../../../packages/library/src/codecs/jpeg.ts';
-import {isUnknownRecord} from '../../../packages/library/src/core/unknown.ts';
-import {inspectJpeg} from '../../../packages/library/src/formats/jpeg-inspect.ts';
+import {isUnknownRecord} from '../../../packages/library/src/core/primitives/unknown.ts';
+import {parseJpeg} from '../../../packages/library/src/formats/jpeg/container/index.ts';
+import {inspectJpeg} from '../../../packages/library/src/formats/jpeg/inspect/jpeg.ts';
 import {REPOSITORY_ROOT, loadFixtures} from '../src/fixtures.ts';
 import {PINNED_TOOLS} from '../src/pins.ts';
 import {readWithExifToolNumeric} from '../src/readers.ts';

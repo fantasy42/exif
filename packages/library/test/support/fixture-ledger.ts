@@ -1,7 +1,7 @@
 import {readFileSync, readdirSync} from 'node:fs';
 import {join, relative, sep} from 'node:path';
 
-import {sha256Hex} from '../../src/core/sha256.ts';
+import {sha256Hex} from '../../src/core/primitives/sha256.ts';
 
 export interface FixtureRecord {
   id: string;

@@ -1,11 +1,6 @@
 import {describe, expect, test} from 'vite-plus/test';
 
-import {
-  JPEG_ICC_PROFILE_HEADER,
-  parseIccProfile,
-  parseJpegIccChunk,
-  reassembleJpegIccChunks,
-} from '../../src/codecs/icc.ts';
+import {parseIccProfile} from '../../src/codecs/icc/index.ts';
 import {
   IPTC_CODED_CHARACTER_SET_UTF8,
   PHOTOSHOP_THUMBNAIL_RESOURCE_ID,
@@ -17,9 +12,14 @@ import {
   serializeIptcIim,
   serializePhotoshopIrb,
   withIptcUtf8Declaration,
-} from '../../src/codecs/iptc-photoshop.ts';
-import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
-import {encodeUtf16} from '../../src/core/values.ts';
+} from '../../src/codecs/iptc/index.ts';
+import {DEFAULT_LIMITS} from '../../src/core/primitives/limits.ts';
+import {encodeUtf16} from '../../src/core/values/index.ts';
+import {
+  JPEG_ICC_PROFILE_HEADER,
+  parseJpegIccChunk,
+  reassembleJpegIccChunks,
+} from '../../src/formats/jpeg/carriers/icc.ts';
 
 const asciiEncoder = new TextEncoder();
 

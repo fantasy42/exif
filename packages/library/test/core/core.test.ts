@@ -1,11 +1,40 @@
+import type {
+  EditRequest,
+  FieldView,
+  Occurrence,
+  PlannedOperation,
+} from '../../src/core/contracts/model.ts';
+import type {FieldDefinition} from '../../src/core/fields/registry.ts';
+
 import {describe, expect, test, vi} from 'vite-plus/test';
+
+import {
+  BASELINE_IMAGE_FIELD_IDS,
+  FIELD_DEFINITIONS,
+  getImageAddHome,
+  getFieldDefinition,
+  hasImageAddHome,
+  isFieldId,
+  selectImageAddHome,
+} from '../../src/core/fields/registry.ts';
 import {
   applyPlanWithAdapter,
   inspectWithAdapter,
   planEditWithAdapter,
-} from '../../src/core/api.ts';
-import {canonicalJson, base64} from '../../src/core/canonical.ts';
-import {sha256Hex} from '../../src/core/sha256.ts';
+} from '../../src/core/planning/api.ts';
+import {
+  computePlanDigest,
+  makeEditPlan,
+  normalizeEditRequest,
+  normalizeValueInput,
+  planFieldChange,
+  resolveInspectOptions,
+  resolvePlanOptions,
+  selectOccurrences,
+  typedValuesEqual,
+} from '../../src/core/planning/plan.ts';
+import {canonicalJson, base64} from '../../src/core/primitives/canonical.ts';
+import {makeOccurrenceId} from '../../src/core/primitives/ids.ts';
 import {
   DEFAULT_LIMITS,
   checkInputBytes,
@@ -16,16 +45,8 @@ import {
   consumeStringCodeUnits,
   createBudget,
   resolveLimits,
-} from '../../src/core/limits.ts';
-import {
-  BASELINE_IMAGE_FIELD_IDS,
-  FIELD_DEFINITIONS,
-  getImageAddHome,
-  getFieldDefinition,
-  hasImageAddHome,
-  isFieldId,
-  selectImageAddHome,
-} from '../../src/core/registry.ts';
+} from '../../src/core/primitives/limits.ts';
+import {sha256Hex} from '../../src/core/primitives/sha256.ts';
 import {
   CODE_SCHEMES,
   apertureFromApex,
@@ -65,28 +86,9 @@ import {
   resolutionToPixelsPerCentimeter,
   shutterSpeedFromApex,
   shutterSpeedToApex,
-} from '../../src/core/values.ts';
-import {
-  computePlanDigest,
-  makeEditPlan,
-  normalizeEditRequest,
-  normalizeValueInput,
-  planFieldChange,
-  resolveInspectOptions,
-  resolvePlanOptions,
-  selectOccurrences,
-  typedValuesEqual,
-} from '../../src/core/planning.ts';
-import {makeOccurrenceId} from '../../src/core/ids.ts';
+} from '../../src/core/values/index.ts';
 import {LIBRARY_VERSION} from '../../src/version.ts';
-import {JPEG_SLICE_ADAPTER, buildSliceJpeg} from '../support/jpeg-slice.ts';
-import type {
-  EditRequest,
-  FieldView,
-  Occurrence,
-  PlannedOperation,
-} from '../../src/core/model.ts';
-import type {FieldDefinition} from '../../src/core/registry.ts';
+import {JPEG_SLICE_ADAPTER, buildSliceJpeg} from '../support/jpeg/slice.ts';
 
 function makeOccurrence(id: string): Occurrence {
   return {
@@ -2551,7 +2553,7 @@ describe('request normalization and selection', () => {
       LIBRARY_VERSION: `${LIBRARY_VERSION}-other`,
     }));
     try {
-      const otherVersion = await import('../../src/core/ids.ts');
+      const otherVersion = await import('../../src/core/primitives/ids.ts');
       expect(
         otherVersion.makeOccurrenceId('root', 'camera.make', location)
       ).not.toBe(first);

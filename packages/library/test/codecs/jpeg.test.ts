@@ -1,9 +1,10 @@
-import type {JpegFile} from '../../src/codecs/jpeg.ts';
+import type {JpegFile} from '../../src/formats/jpeg/container/index.ts';
 
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, test} from 'vite-plus/test';
 
+import {DEFAULT_LIMITS} from '../../src/core/primitives/limits.ts';
 import {
   JPEG_MARKER_APP0,
   JPEG_MARKER_APP1,
@@ -24,8 +25,7 @@ import {
   removeJpegTrailingData,
   replaceJpegSegment,
   spliceJpeg,
-} from '../../src/codecs/jpeg.ts';
-import {DEFAULT_LIMITS} from '../../src/core/limits.ts';
+} from '../../src/formats/jpeg/container/index.ts';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

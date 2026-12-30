@@ -1,6 +1,24 @@
+import type {TiffDecodedValue} from '../../src/codecs/exif-tiff/index.ts';
+import type {JpegSpliceEdit} from '../../src/formats/jpeg/container/index.ts';
+
 import {createHash} from 'node:crypto';
 import {describe, expect, test} from 'vite-plus/test';
-import {sha256Hex} from '../../src/core/sha256.ts';
+
+import {
+  buildTiff,
+  decodeTiffEntryValue,
+  encodeTiffAscii,
+  encodeTiffNumbers,
+  encodeTiffRationals,
+  parseTiff,
+} from '../../src/codecs/exif-tiff/index.ts';
+import {
+  buildZip,
+  parseZip,
+  readZipEntry,
+  rewriteZipEntries,
+} from '../../src/codecs/zip/index.ts';
+import {sha256Hex} from '../../src/core/primitives/sha256.ts';
 import {
   decodeExifUserComment,
   decodeLatin1,
@@ -22,23 +40,7 @@ import {
   parseIsoTemporal,
   rational,
   temporalValuesEqual,
-} from '../../src/core/values.ts';
-import {
-  buildTiff,
-  decodeTiffEntryValue,
-  encodeTiffAscii,
-  encodeTiffNumbers,
-  encodeTiffRationals,
-  parseTiff,
-} from '../../src/codecs/exif-tiff.ts';
-import type {TiffDecodedValue} from '../../src/codecs/exif-tiff.ts';
-import type {JpegSpliceEdit} from '../../src/codecs/jpeg.ts';
-import {
-  buildZip,
-  parseZip,
-  readZipEntry,
-  rewriteZipEntries,
-} from '../../src/codecs/zip.ts';
+} from '../../src/core/values/index.ts';
 import {
   JPEG_MARKER_APP1,
   JPEG_MARKER_COM,
@@ -52,7 +54,7 @@ import {
   encodeJpegSegment,
   parseJpeg,
   spliceJpeg,
-} from '../../src/codecs/jpeg.ts';
+} from '../../src/formats/jpeg/container/index.ts';
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;

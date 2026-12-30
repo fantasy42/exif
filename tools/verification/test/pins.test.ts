@@ -1,7 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-
 import {expect, test} from 'vite-plus/test';
 
 import {REPOSITORY_ROOT} from '../src/fixtures.ts';

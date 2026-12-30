@@ -16,11 +16,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {createServer} from 'node:http';
-import {createServer as createNetServer} from 'node:net';
 import {stripTypeScriptTypes} from 'node:module';
+import {createServer as createNetServer} from 'node:net';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-
 import {chromium, firefox, webkit} from 'playwright';
 import {webkit as webkitPrevious} from 'playwright-previous';
 

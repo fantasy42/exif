@@ -1,3 +1,5 @@
+import {Builder, LocalSigner} from '@contentauth/c2pa-node';
+import {exiftoolPath} from 'exiftool-vendored';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {
@@ -8,9 +10,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {join, resolve} from 'node:path';
-
-import {Builder, LocalSigner} from '@contentauth/c2pa-node';
-import {exiftoolPath} from 'exiftool-vendored';
 import sharp from 'sharp';
 
 import {findPython} from './python.ts';

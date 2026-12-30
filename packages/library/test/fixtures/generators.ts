@@ -1,4 +1,3 @@
-import {buildSliceJpeg} from '../support/jpeg-slice.ts';
 import {
   buildAdversarialFixture,
   buildFieldMatrixFixture,
@@ -7,7 +6,8 @@ import {
   buildMalformedExifFixture,
   buildMalformedOptionalFamiliesFixture,
   buildMultiChunkIccFixture,
-} from '../support/jpeg-inspection-fixtures.ts';
+} from '../support/jpeg/inspection-fixtures.ts';
+import {buildSliceJpeg} from '../support/jpeg/slice.ts';
 
 export const FIXTURE_GENERATORS: Readonly<Record<string, () => Uint8Array>> = {
   jpegSliceBasic: () => buildSliceJpeg({make: 'Slice Camera', orientation: 6}),
