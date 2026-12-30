@@ -1,37 +1,52 @@
 import * as stylex from '@stylexjs/stylex';
 
+import {colors} from './theme/colors.stylex';
+import {radius} from './theme/radii.stylex';
+import {space} from './theme/space.stylex';
+import {
+  fontFamily,
+  fontSize,
+  fontWeight,
+  letterSpacing,
+  lineHeight,
+} from './theme/typography.stylex';
+
 const styles = stylex.create({
   page: {
     display: 'grid',
     placeItems: 'center',
     minHeight: '100svh',
-    padding: 24,
-    fontFamily: 'system-ui, sans-serif',
-    color: '#1f2328',
-    backgroundColor: '#f5f5f2',
+    padding: space[24],
+    fontFamily: fontFamily.text,
+    color: colors.text,
+    backgroundColor: colors.surfaceSubtle,
   },
   panel: {
     display: 'grid',
-    rowGap: 8,
-    maxWidth: 520,
-    padding: 32,
-    backgroundColor: '#ffffff',
-    borderColor: '#d8d8d2',
+    rowGap: space[8],
+    maxWidth: '32.5rem',
+    padding: space[32],
+    backgroundColor: colors.canvas,
+    borderColor: colors.border,
     borderStyle: 'solid',
-    borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: radius[16],
   },
   title: {
     margin: 0,
-    fontSize: 28,
-    fontWeight: 600,
-    lineHeight: 1.2,
+    fontFamily: fontFamily.display,
+    fontSize: fontSize['3xl'],
+    fontWeight: fontWeight.semibold,
+    lineHeight: lineHeight['3xl'],
+    color: colors.text,
+    letterSpacing: letterSpacing['3xl'],
   },
   text: {
     margin: 0,
-    fontSize: 16,
-    lineHeight: 1.5,
-    color: '#59636e',
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.regular,
+    lineHeight: lineHeight.md,
+    color: colors.textMuted,
+    letterSpacing: letterSpacing.md,
   },
 });
 
