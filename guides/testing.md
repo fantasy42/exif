@@ -1,6 +1,10 @@
 # Testing
 
-Use this page before adding or changing tests, test support, fixtures, or validation.
+Use this page before adding or changing tests, test support, fixtures, or validation. [Concepts](concepts.md) explains the library model; [Architecture](architecture.md) owns module placement; [Conventions](conventions.md) owns how code is written.
+
+The completion gate and the architecture test are hard requirements. The test-design rules below are defaults for judgement: follow them unless the case has a clear reason to differ.
+
+The test API is `vite-plus/test`; test configuration is `vite.config.ts`, and `vp test` runs the suite. Do not add another test runner.
 
 ## What a test protects
 
@@ -26,9 +30,9 @@ test/fixtures/                 committed bytes, generators, ledger, snapshots
 test/support/                  test-only builders and helpers, grouped by domain
 ```
 
-Mirror the layer and format domain, not every source file. One test file may cover a related family pair when that is how the behavior is exercised. Move a test with the domain it exercises and keep its fixture paths relative to the new location.
+Mirror the layer and format domain, not every source file. Name test files `<subject>.test.ts`. One test file may cover a related family pair when that is how the behavior is exercised. Move a test with the domain it exercises and keep its fixture paths relative to the new location.
 
-Test support is not production code. Split a support file when it owns more than one domain; keep JPEG builders under `test/support/jpeg/`, shared snapshot/ledger helpers at `test/support/`. Do not move a helper into `src/` to avoid a test-support import.
+Test support is not production code. Split a support file when it owns more than one domain; keep JPEG builders under `test/support/jpeg/` and shared snapshot/ledger helpers at `test/support/`. Do not move a helper into `src/` to avoid a test-support import.
 
 ## Fixtures and snapshots
 
@@ -44,7 +48,7 @@ Run from the repository root unless a directory is noted:
 
 - `vp run ready` — the normal completion gate: formatting, lint, type checks, workspace tests, and builds.
 - `vp check` — formatting, lint, and type checks only.
-- From `packages/library`: `vp test` — the library suite. Add a file path to run a focused test, for example `vp test test/formats/jpeg`.
-- For changes to a format, codec, public output, or proof lifecycle, also run the applicable gates in [Verification harness](../tools/verification/README.md): independent readers, fixtures, packed consumer, bundle policy, and cross-runtime vectors.
+- From `packages/library`: `vp test` — the library suite. Add a path to run a focused test, for example `vp test test/formats/jpeg`.
+- For a change to a format, codec, public output, or proof lifecycle, also run the applicable gates in [Verification harness](../tools/verification/README.md): independent readers, fixtures, packed consumer, bundle policy, and cross-runtime vectors.
 
 `test/architecture.test.ts` is part of the gate. It resolves the source import graph and rejects upward layer imports, cross-format imports, unresolved relative imports, imports that bypass a codec or image family index, value-import cycles, and image-entry leakage into document adapter wiring. An architecture failure means the code or the test's recorded boundary is wrong; do not weaken the rule to make a move pass.

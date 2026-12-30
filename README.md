@@ -9,7 +9,7 @@ JPEG is implemented: inspection, targeted field edits, full clean, EXIF/XMP/IPTC
 - `packages/library` — the library source and its public entries (`index.ts`, `images.ts`, `documents.ts`).
 - `packages/library/test` — behavior, fixture, and architecture tests.
 - `tools/verification` — independent-reader and cross-runtime verification gates.
-- `engineering` — the tracked guide to structure, conventions, testing, and adding formats.
+- `guides` — the tracked guide to concepts, structure, conventions, testing, and adding formats.
 - `apps/website` — the website app.
 
 ## Commands
@@ -25,8 +25,8 @@ Run from the repository root unless noted:
 ## Start with
 
 - [AGENTS.md](AGENTS.md) — the short entry point for agents.
-- [Architecture](engineering/architecture.md) — ownership, layers, and adapter wiring.
-- [Conventions](engineering/conventions.md) — how code is written.
-- [Testing](engineering/testing.md) — tests, fixtures, and validation.
-- [Adding a format](engineering/adding-a-format.md) — the structural checklist.
+- [Concepts](guides/concepts.md) — the library model and one call's flow.
+- [Architecture](guides/architecture.md) — ownership, layers, adapters, and adding a format.
+- [Conventions](guides/conventions.md) — runtime, imports, naming, comments, and files.
+- [Testing](guides/testing.md) — tests, fixtures, and validation.
 - [Verification harness](tools/verification/README.md) — independent-reader and consumer gates.
