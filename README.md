@@ -10,7 +10,7 @@ JPEG is implemented: inspection, targeted field edits, full clean, EXIF/XMP/IPTC
 - `packages/library/test` — behavior, fixture, and architecture tests.
 - `tools/verification` — independent-reader and cross-runtime verification gates.
 - `guides` — the tracked guide to concepts, structure, conventions, testing, and adding formats.
-- `apps/website` — the website app.
+- `apps/website` — the client-side React website scaffold, built with Vite+ and styled with StyleX.
 
 ## Commands
 

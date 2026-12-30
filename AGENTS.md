@@ -8,6 +8,7 @@ These rules apply to the whole repository.
 - Adding, moving, renaming, or splitting a source module; changing an import boundary, entry, or adapter wiring; adding a format: read `guides/architecture.md` (and `guides/concepts.md` for a new format).
 - Changing the public model, planning, inspection, or adapter behaviour: read `guides/concepts.md`.
 - Editing tests, fixtures, or validation: read `guides/testing.md`.
+- Editing the website's tooling or styling: read `apps/website/AGENTS.md`.
 - Each rule has one home under `guides/`. Link to it instead of repeating it.
 
 ## Guardrails

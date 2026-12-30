@@ -3,6 +3,7 @@ import {defineConfig} from 'vite-plus';
 
 export default defineConfig({
   fmt: {
+    ignorePatterns: ['apps/website/guides/**'],
     trailingComma: 'es5',
     semi: true,
     printWidth: 80,
@@ -17,7 +18,10 @@ export default defineConfig({
       '**/worker-configuration.d.ts',
     ],
     options: {typeCheck: true},
-    jsPlugins: [{name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin'}],
+    jsPlugins: [
+      {name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin'},
+      {name: 'stylex', specifier: '@stylexjs/eslint-plugin'},
+    ],
     rules: {
       'no-console': ['error', {allow: ['error']}],
       'react/jsx-no-target-blank': 'off',
@@ -30,6 +34,17 @@ export default defineConfig({
         env: {svelte: true},
       },
       {files: ['**/*.vue'], env: {vue: true}},
+      {
+        files: ['apps/website/**/*.{ts,tsx}'],
+        rules: {
+          'import/no-namespace': 'off',
+          'stylex/no-legacy-contextual-styles': 'error',
+          'stylex/no-unused': 'error',
+          'stylex/sort-keys': ['error', {order: 'recess'}],
+          'stylex/valid-shorthands': 'warn',
+          'stylex/valid-styles': 'error',
+        },
+      },
     ],
   },
   run: {

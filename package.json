@@ -9,6 +9,7 @@
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "^0.3.0",
+    "@stylexjs/eslint-plugin": "catalog:",
     "vite-plus": "catalog:"
   },
   "devEngines": {
